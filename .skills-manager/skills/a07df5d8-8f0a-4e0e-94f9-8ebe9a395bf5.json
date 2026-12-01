@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "a07df5d8-8f0a-4e0e-94f9-8ebe9a395bf5",
+  "path": "enhance-prompt",
+  "path_key": "enhance-prompt",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/google-labs-code/stitch-skills/tree/main/plugins/stitch-utilities/skills/enhance-prompt",
+    "subpath": "plugins/stitch-utilities/skills/enhance-prompt",
+    "branch": "main"
+  }
+}

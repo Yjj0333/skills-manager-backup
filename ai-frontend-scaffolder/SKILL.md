@@ -49,6 +49,7 @@ Scan the project root and `specs/` (older projects may keep these at the project
 | `specs/tech-stack-spec.md` | Read for frontend framework + UI library choice |
 | `specs/frontend-skeleton-spec.md` | Read and offer to update rather than start fresh |
 | `specs/db-design-spec.md` | Read for business object context |
+| `.stitch/DESIGN.md`, `.stitch/metadata.json` | Read existing Stitch design system & project ID if Stitch MCP is used |
 | `src/`, `pages/`, `components/` | Scan current project state |
 
 If `specs/tech-stack-spec.md` is NOT found, ask user about frontend framework and UI library before proceeding.
@@ -104,6 +105,7 @@ Then ask UI library:
 > - B) 给我几张参考截图
 > - C) 用文字描述你想要的感觉
 > - D) 不确定，你推荐一个
+> - E) 从现有 Google Stitch 项目导入/同步设计系统（若已启用 Stitch MCP，通过 `list_projects` / `list_design_systems` 或 `stitch::extract-design-md` 提取）
 
 **If user provides references:** Analyze and extract color palette, typography, spacing rhythm, component style, layout pattern. Present structured summary.
 
@@ -131,6 +133,7 @@ Based on design style, propose tokens as a structured table:
 | Shadow | shadow-md | 0 4px 12px rgba(0,0,0,0.08) | Cards, dropdowns |
 
 > 这些 Token 是项目所有样式的统一来源，AI 写页面时不允许硬编码颜色和字号。
+> 若项目接入 **Stitch MCP**，`.stitch/DESIGN.md`（或 Stitch Design System）与 `specs/design-tokens.json` 必须保持单一视觉真源同步，禁止两边手动各自漂移。
 
 Confirm with user, adjust as needed.
 
@@ -200,6 +203,7 @@ If B/C: define theme token structure with CSS variables.
 > 1. 正式 `pages/`、`components/`、`services/` 目录**严禁硬编码业务 Mock 数据**（如 `MOCK_*`、`mockOrders`、`dummyList`、`sampleData`）。
 > 2. **严禁 `try/catch` 静默降级兜底 Mock**：接口请求失败或返回异常时，绝不允许在 `catch` 中静默返回假数据掩盖故障，必须渲染 `components/ui/` 的统一 `ErrorState` 并提供重试入口。
 > 3. **后端未就绪前的唯一合规预览方式**：仅当用户明确要求先行预览界面时，Mock 数据必须独立隔离在 `mocks/` 目录（如 MSW 或独立 mock adapter），严格受 `DEV && VITE_USE_MOCK === 'true'`（或对应框架 dev 环境变量）开关控制且**默认关闭**；生产构建必须禁用该开关，真实接口就绪后立即在 `services/` 走真实 API 联调。
+> 4. **Stitch 生成代码的落地护栏**：通过 Stitch MCP（如 `stitch::react-components`）生成的 `src/data/mockData.ts` 或静态演示数据**严禁直接留在正式 `pages/`、`components/`、`features/`、`services/` 生产路径中**；`.stitch/designs/` 仅作设计暂存区，转入正式前端代码时必须拆入 FSD 对应分层，预览期数据移至 dev-gated `mocks/`，联调期直接接入 `features/<domain>/api/` 真实 OpenAPI 接口。
 
 ## Step 6: Confirm and Generate
 
@@ -207,6 +211,7 @@ If B/C: define theme token structure with CSS variables.
 > 1. `specs/frontend-skeleton-spec.md` — 前端骨架规范（英文）
 > 2. `ai-rules/` — AI 规则文件（多平台）
 > 3. `specs/design-tokens.json` — 设计 Token
+> 4. （可选，若启用 Stitch MCP）`.stitch/DESIGN.md`（及 `.stitch/SITE.md` / `.stitch/metadata.json`），并在你确认摘要后同步到 Stitch Design System
 >
 > 确认生成吗？
 
@@ -224,13 +229,18 @@ Platform-specific rules: AGENTS.md / CLAUDE.md / .cursorrules covering directory
 
 From `references/design-token-template.ts`, customized for this project.
 
+### 4. `.stitch/DESIGN.md` & Stitch MCP Sync (Optional, when Stitch MCP is active)
+
+If the user opts into **Stitch MCP**, keep `.stitch/DESIGN.md` aligned with `specs/design-tokens.json` (using `design-md` / `taste-design` structure, plus optional `.stitch/SITE.md` via `site-md`), then **pause and ask for explicit user confirmation** (display name, colors, fonts, roundness) before invoking `stitch::manage-design-system` (`upload_design_md` + `create_design_system_from_design_md`, and `create_project` / `get_project` if no `.stitch/metadata.json` exists yet).
+
 ## Step 8: Offer Code Generation
 
 > 前端骨架规范已生成。接下来我可以帮你：
 >
 > - **A) 生成项目骨架代码** — 目录结构、配置、Token、基础布局组件
 > - **B) 生成骨架 + 首页** — 骨架基础上加首页模板
-> - **C) 暂时不需要** — 我先看看文档
+> - **C) 先用 Stitch MCP 生成关键页面原型** — 通过 `stitch::generate-design` / `stitch-loop` 出视觉稿，确认后再按 FSD 骨架落代码
+> - **D) 暂时不需要** — 我先看看文档
 
 ## Red Flags
 

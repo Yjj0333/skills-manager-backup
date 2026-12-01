@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "69409db8-9012-406a-adb3-e7826ace3961",
+  "path": "stitch__generate-design",
+  "path_key": "stitch__generate-design",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/google-labs-code/stitch-skills/tree/main/plugins/stitch-design/skills/generate-design",
+    "subpath": "plugins/stitch-design/skills/generate-design",
+    "branch": "main"
+  }
+}

@@ -12,10 +12,10 @@ Stage 2: specs/tech-stack-spec.md
    │ (parallel after Stage 2)               │
    ▼                                        ▼
 Stage 3: specs/db-design-spec.md      Stage 4: specs/frontend-skeleton-spec.md
-   │  (+ backend schema files)           │  (+ specs/design-tokens.json)
+   │  (+ backend schema files)           │  (+ specs/design-tokens.json, optional .stitch/DESIGN.md)
    │                                     │
-   │                                     └─▶ Parallel UI Track: frontend-skill-router
-   │                                         (optional, any time after Stage 2; UI only)
+   │                                     └─▶ Parallel UI Track: frontend-skill-router (+ Stitch MCP)
+   │                                         (optional, any time after Stage 2; Stitch staging → FSD UI)
    └────────────────┬───────────────────────┘
                     │
                     ▼
@@ -55,8 +55,8 @@ Stage 9: specs/deploy-checklist.md
 | 1 | `ai-project-briefing` | Existing docs/code (if any) | `specs/project-brief-spec.md` (+ optional `specs/modules/*.md`), `ai-rules/` |
 | 2 | `ai-tech-advisor` | `specs/project-brief-spec.md` | `specs/tech-stack-spec.md` (with **Architecture Archetype** & BOM locks), progressive `ai-rules/` |
 | 3 | `ai-db-designer` | `specs/tech-stack-spec.md`, `specs/project-brief-spec.md` (+ `specs/modules/*.md`), `specs/frontend-skeleton-spec.md` (if exists) | `specs/db-design-spec.md`, ORM schema under `backend/`, `ai-rules/` |
-| 4 | `ai-frontend-scaffolder` | `specs/tech-stack-spec.md`, `specs/project-brief-spec.md` (+ `specs/modules/*.md`), `specs/db-design-spec.md` (if exists) | `specs/frontend-skeleton-spec.md`, `specs/design-tokens.json`, `ai-rules/` |
-| UI (Parallel) | `frontend-skill-router` | `specs/project-brief-spec.md`, `specs/frontend-skeleton-spec.md` (if exists) | Concrete UI pages / components / design artifacts |
+| 4 | `ai-frontend-scaffolder` | `specs/tech-stack-spec.md`, `specs/project-brief-spec.md` (+ `specs/modules/*.md`), `specs/db-design-spec.md` (if exists), `.stitch/DESIGN.md` (if exists) | `specs/frontend-skeleton-spec.md`, `specs/design-tokens.json`, optional `.stitch/DESIGN.md` & `.stitch/metadata.json` (via Stitch MCP), `ai-rules/` |
+| UI (Parallel) | `frontend-skill-router` | `specs/project-brief-spec.md`, `specs/frontend-skeleton-spec.md` (if exists), `.stitch/*` (if Stitch MCP used) | Concrete UI pages / components / optional Stitch MCP staging (`.stitch/designs/`) refactored into FSD + Zero-Mock code |
 | 5 | `ai-backend-api-planner` | `specs/project-brief-spec.md` (+ `specs/modules/*.md`), `specs/tech-stack-spec.md`, `specs/db-design-spec.md`, `specs/frontend-skeleton-spec.md` (if applicable) | `specs/backend-api-spec.md`, `ai-rules/` |
 | 6 | `backend-skeleton-builder` | `specs/backend-api-spec.md`, `specs/tech-stack-spec.md`, `specs/project-brief-spec.md`, `specs/db-design-spec.md` | `specs/backend-architecture-spec.md`, 5-line minimal runnable backend skeleton, `ai-rules/` |
 | 7 | `backend-architecture-reviewer` | `specs/backend-architecture-spec.md`, `specs/backend-api-spec.md`, `specs/tech-stack-spec.md`, actual backend code | `specs/backend-impl-source-of-truth.md`, `ai-rules/` |

@@ -28,7 +28,8 @@ Inside production source directories (`src/`, `app/`, `pages/`, `components/`, `
 
 Run this scan at **Gate 5** (before Stage 7, Stage 8, Stage 9, and any milestone sign-off):
 
-- **Scope**: project production source directories (`frontend/src/`, `admin/src/`, `miniprogram/src/`, `app/`, `backend/src/`), **excluding** `node_modules/`, `.venv/`, `dist/`, `build/`, `tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `seeds/`, and explicitly isolated `mocks/`.
+- **Scope**: project production source directories (`frontend/src/`, `admin/src/`, `miniprogram/src/`, `app/`, `backend/src/`), **excluding** `node_modules/`, `.venv/`, `dist/`, `build/`, `tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `seeds/`, `.stitch/` (Stitch MCP design staging), and explicitly isolated `mocks/`.
+- **Stitch-to-Code Hygiene**: when converting Stitch screens into production directories (e.g., via `stitch::react-components` or `react-vite-dashboard`), strip or relocate generated `src/data/mockData.ts` into dev-gated `mocks/` or wire real OpenAPI `features/<domain>/api/` hooks before Gate 5 passes.
 - **High-risk keywords & patterns to scan**:
   - Identifiers: `\b(mock|fake|dummy|stub|sampleData|testData)\b` (case-insensitive)
   - Placeholders: `\b(TODO|FIXME|XXX|HACK|placeholder)\b` in auth, permission, payment, or DB logic

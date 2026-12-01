@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "10a71c40-b68e-4c86-8b3a-b80d3868f83d",
+  "path": "react-vite-dashboard",
+  "path_key": "react-vite-dashboard",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/google-labs-code/stitch-skills/tree/main/plugins/stitch-build/skills/react-vite-dashboard",
+    "subpath": "plugins/stitch-build/skills/react-vite-dashboard",
+    "branch": "main"
+  }
+}

@@ -26,9 +26,9 @@ Stage 1  ai-project-briefing           → specs/project-brief-spec.md (+ specs/
 Stage 2  ai-tech-advisor               → specs/tech-stack-spec.md (+ layout & ai-rules/)
          ┌──────────────────────────┐
 Stage 3  │ ai-db-designer           │  → specs/db-design-spec.md (+ ORM schema)
-Stage 4  │ ai-frontend-scaffolder   │  → specs/frontend-skeleton-spec.md (+ design-tokens.json)
+Stage 4  │ ai-frontend-scaffolder   │  → specs/frontend-skeleton-spec.md (+ design-tokens.json, 可选 .stitch/DESIGN.md)
          │ (parallel after Stage 2) │
-         │ frontend-skill-router    │  → concrete UI design/build (runs with/after Stage 4)
+         │ frontend-skill-router    │  → concrete UI / Stitch MCP prototype → FSD code (with/after Stage 4)
          └──────────────────────────┘
 Stage 5  ai-backend-api-planner        → specs/backend-api-spec.md
 Stage 6  backend-skeleton-builder      → specs/backend-architecture-spec.md (+ 5-line skeleton code)
@@ -88,8 +88,8 @@ Existence of a `.md` file is never enough. Evaluate these seven architectural ga
 - **Gate 4 — Stage 8 → Stage 9 Security Blocker Gate**
   Read `specs/backend-security-report.md`. If unresolved `Critical` / `High` issues, unverified mandatory items, or a "cannot go live" conclusion remain, mark Stage 8 as `🚫 存在未修复高危项` and block Stage 9 until fixed and re-verified.
 - **Gate 5 — Production Code Purity (Zero-Mock) Scan (Before Stage 7 / 8 / 9 & After Coding)**
-  Whenever production source code exists (`frontend/src/`, `admin/src/`, `miniprogram/src/`, `app/`, `backend/src/`, etc.), run a targeted scan per [references/architecture-guardrails.md](references/architecture-guardrails.md#1-production-code-purity-zero-mock--zero-stub--zero-silent-fallback) (excluding `tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `seeds/`, and explicitly dev-gated `mocks/`):
-  - Check for hardcoded business mock arrays/constants (`MOCK_*`, `mockOrders`, `dummy*`, `sampleData`) inside formal pages/components/services/controllers;
+  Whenever production source code exists (`frontend/src/`, `admin/src/`, `miniprogram/src/`, `app/`, `backend/src/`, etc.), run a targeted scan per [references/architecture-guardrails.md](references/architecture-guardrails.md#1-production-code-purity-zero-mock--zero-stub--zero-silent-fallback) (excluding `tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `seeds/`, `.stitch/` design staging, and explicitly dev-gated `mocks/`):
+  - Check for hardcoded business mock arrays/constants (`MOCK_*`, `mockOrders`, `dummy*`, `sampleData`, or Stitch-generated `src/data/mockData.ts`) inside formal pages/components/features/services/controllers;
   - Check for **silent catch-to-mock fallbacks** (`try { api() } catch { return MOCK }`);
   - Check for in-memory fake DBs (`const fakeDb = []`), hardcoded fake tokens/auth bypasses, or unimplemented endpoints returning `200` fake payloads.
   - **If any unexempted violation is found**: mark **`🚫 阻塞（正式代码混入 Mock）`**, list exact file paths + lines, and block downstream acceptance/security/deploy until cleaned up and wired to real persistence/error states.
@@ -171,14 +171,14 @@ Existence of a `.md` file is never enough. Evaluate these seven architectural ga
 **Rule 10 — All applicable stages complete → Iteration Mode**
 > 全部适用阶段已完成，项目已具备上线与稳定迭代条件，进入 **Iteration Mode**。
 
-## Parallel Track: Frontend UI (`frontend-skill-router`)
+## Parallel Track: Frontend UI (`frontend-skill-router` + Stitch MCP)
 
-`frontend-skill-router` handles concrete UI visual design, page implementation, redesign, motion, and screenshot-to-code. It does **not** replace `ai-frontend-scaffolder` (which owns directory rules, design tokens, module boundaries, and Zero-Mock API wiring).
+`frontend-skill-router` handles concrete UI visual design, **Google Stitch MCP visual prototyping (`stitch::*` / `stitch-loop` / `react-vite-dashboard`)**, page implementation, redesign, GSAP motion, and screenshot-to-code. It does **not** replace `ai-frontend-scaffolder` (which owns directory rules, design tokens, module boundaries, and Zero-Mock API wiring).
 
 Recommend `frontend-skill-router` when:
-- User asks for visual design, 页面美化, 组件实现, 截图转代码, 动效, or landing/dashboard UI
+- User asks for visual design, Stitch MCP 生成界面原型/设计系统同步/Stitch 转 React 代码, 页面美化, 组件实现, 截图转代码, GSAP 动效, or landing/dashboard UI
 - `specs/frontend-skeleton-spec.md` exists and concrete UI pages haven't been designed/built yet
-- **Zero-Mock reminder**: when backend APIs exist, wire pages directly to `services/`; if backend endpoints don't exist yet and the user explicitly asks for UI preview, isolate mock adapters strictly in dev-only `mocks/` (never inside `pages/`/`components/`/`services/` or silent `catch` fallbacks).
+- **Stitch & Zero-Mock reminder**: `.stitch/designs/` and `.stitch/DESIGN.md` are design staging artifacts (exempt from Gate 5). Once converting Stitch HTML/screens into `frontend/src/` (via `stitch::react-components` or `react-vite-dashboard`), MUST refactor into FSD layers, wire pages directly to real `features/*/api/` or `services/`, and strip/relocate generated `src/data/mockData.ts` (if backend endpoints don't exist yet and the user explicitly asks for UI preview, isolate mock adapters strictly in dev-only `mocks/`, never inside `pages/`/`components/`/`features/`/`services/` or silent `catch` fallbacks).
 
 > **Availability check:** Before dispatching `frontend-skill-router` (or `backend-deploy-checkpoint`), check whether that skill exists in the current agent environment. If missing, inform the user how to install/link it rather than assuming it will trigger silently.
 

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "588fc0e9-4db3-4641-acb3-dfd6f45107d5",
+  "path": "stitch__manage-design-system",
+  "path_key": "stitch__manage-design-system",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/google-labs-code/stitch-skills/tree/main/plugins/stitch-design/skills/manage-design-system",
+    "subpath": "plugins/stitch-design/skills/manage-design-system",
+    "branch": "main"
+  }
+}

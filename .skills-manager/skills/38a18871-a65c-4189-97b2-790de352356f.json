@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "38a18871-a65c-4189-97b2-790de352356f",
+  "path": "stitch__upload-to-stitch",
+  "path_key": "stitch__upload-to-stitch",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/google-labs-code/stitch-skills/tree/main/plugins/stitch-design/skills/upload-to-stitch",
+    "subpath": "plugins/stitch-design/skills/upload-to-stitch",
+    "branch": "main"
+  }
+}

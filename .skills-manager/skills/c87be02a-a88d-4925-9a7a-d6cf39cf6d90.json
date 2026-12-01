@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "c87be02a-a88d-4925-9a7a-d6cf39cf6d90",
+  "path": "gsap-react",
+  "path_key": "gsap-react",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "greensock/gsap-skills/gsap-react",
+    "subpath": "skills\\gsap-react",
+    "branch": null
+  }
+}

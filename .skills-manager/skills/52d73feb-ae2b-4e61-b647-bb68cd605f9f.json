@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "52d73feb-ae2b-4e61-b647-bb68cd605f9f",
+  "path": "stitch__extract-design-md",
+  "path_key": "stitch__extract-design-md",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/google-labs-code/stitch-skills/tree/main/plugins/stitch-design/skills/extract-design-md",
+    "subpath": "plugins/stitch-design/skills/extract-design-md",
+    "branch": "main"
+  }
+}

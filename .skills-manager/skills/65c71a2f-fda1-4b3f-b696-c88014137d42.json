@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "65c71a2f-fda1-4b3f-b696-c88014137d42",
+  "path": "gsap-scrolltrigger",
+  "path_key": "gsap-scrolltrigger",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "greensock/gsap-skills/gsap-scrolltrigger",
+    "subpath": "skills\\gsap-scrolltrigger",
+    "branch": null
+  }
+}

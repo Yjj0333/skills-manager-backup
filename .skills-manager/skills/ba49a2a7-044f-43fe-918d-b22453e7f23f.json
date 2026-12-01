@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "ba49a2a7-044f-43fe-918d-b22453e7f23f",
+  "path": "stitch__code-to-design",
+  "path_key": "stitch__code-to-design",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/google-labs-code/stitch-skills/tree/main/plugins/stitch-design/skills/code-to-design",
+    "subpath": "plugins/stitch-design/skills/code-to-design",
+    "branch": "main"
+  }
+}

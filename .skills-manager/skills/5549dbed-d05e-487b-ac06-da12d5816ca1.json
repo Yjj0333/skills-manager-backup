@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "5549dbed-d05e-487b-ac06-da12d5816ca1",
+  "path": "gsap-core",
+  "path_key": "gsap-core",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "greensock/gsap-skills/gsap-core",
+    "subpath": "skills\\gsap-core",
+    "branch": null
+  }
+}

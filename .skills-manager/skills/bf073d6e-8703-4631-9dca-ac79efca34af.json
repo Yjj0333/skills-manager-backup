@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "bf073d6e-8703-4631-9dca-ac79efca34af",
+  "path": "gsap-timeline",
+  "path_key": "gsap-timeline",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "greensock/gsap-skills/gsap-timeline",
+    "subpath": "skills\\gsap-timeline",
+    "branch": null
+  }
+}

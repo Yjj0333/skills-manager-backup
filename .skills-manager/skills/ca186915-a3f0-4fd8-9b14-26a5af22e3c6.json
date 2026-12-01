@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "ca186915-a3f0-4fd8-9b14-26a5af22e3c6",
+  "path": "site-md",
+  "path_key": "site-md",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/google-labs-code/stitch-skills/tree/main/plugins/stitch-utilities/skills/site-md",
+    "subpath": "plugins/stitch-utilities/skills/site-md",
+    "branch": "main"
+  }
+}

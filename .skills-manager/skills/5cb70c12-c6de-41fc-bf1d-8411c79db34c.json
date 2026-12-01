@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "5cb70c12-c6de-41fc-bf1d-8411c79db34c",
+  "path": "gsap-performance",
+  "path_key": "gsap-performance",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "greensock/gsap-skills/gsap-performance",
+    "subpath": "skills\\gsap-performance",
+    "branch": null
+  }
+}

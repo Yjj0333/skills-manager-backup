@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "9b756e0b-d5de-4bf3-a871-206b90e77d0a",
+  "name": "前端-动效视觉",
+  "description": "GSAP 动效、高定视觉风格、品牌板与视觉重设计按需扩展",
+  "icon": null,
+  "sort_order": 999
+}
