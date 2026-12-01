@@ -10,7 +10,6 @@ Use this reference when more than one frontend skill could apply. Prefer one pri
 |---|---|---|---|
 | `impeccable` | Unified v4+ production frontend design, UX review, polish, hardening, audit, live iteration (bundles 22 sub-commands in `reference/*.md`: `polish`, `critique`, `audit`, `harden`, `bolder`, `quieter`, `distill`, `animate`, `colorize`, `typeset`, `layout`, `delight`, `overdrive`, `clarify`, `adapt`, `optimize`, `onboard`, `shape`, `extract`, `init`, `document`, `live`) | app UI, dashboard/仪表盘, admin/后台, product flow/产品流程, forms/表单, settings/设置, onboarding/引导, empty states/空状态, UX copy/文案, responsive/响应式, a11y/无障碍, performance/性能, polish/打磨, critique/评审, harden/生产化, colorize/配色, typeset/排版, layout/布局, live variant/实时调优 | Backend-only work |
 | `baseline-ui` | Tailwind/component quality gate: accessibility, animation limits, typography utilities, layout anti-patterns | Tailwind, React views, UI components/组件, icon-only buttons/纯图标按钮, cn utility, Radix/Base UI/React Aria primitives, h-dvh, z-index scale, skeletons/骨架屏, empty/error states/空状态/错误状态 | Icon design, brand identity, broad visual concepting |
-| `full-output-enforcement` | Completeness guard for long output | full code/完整代码, no placeholders/不要占位, don't truncate/不要截断, exhaustive file/完整文件, complete implementation/完整实现 | Design taste or routing decisions |
 
 ### B. Google Stitch MCP Suite (Requires `stitch` MCP Server)
 
@@ -37,8 +36,7 @@ Use this reference when more than one frontend skill could apply. Prefer one pri
 
 | Skill | What It Does | Trigger When User Says Or Needs | Do Not Use As |
 |---|---|---|---|
-| `design-taste-frontend` | Anti-generic landing, portfolio, marketing, editorial, visual redesign implementation | landing page/落地页, portfolio/作品集, marketing site/营销页, official website/官网, brand page/品牌页, non-templated website/不模板化, visual redesign/视觉重设计, premium consumer/高端消费, agency/创意代理, editorial/编辑感, Awwwards-lite | Dense dashboards, product workflows, data tables |
-| `redesign-existing-projects` | Audit and upgrade existing UI without changing stack or behavior | make this existing site/app premium/把现有项目变高级, modernize/现代化, redesign/重设计, improve what is there/在现有基础上优化, keep functionality/不破坏功能 | Greenfield blank-slate design |
+| `design-taste-frontend` | Anti-generic landing, portfolio, marketing, editorial, and §11 Redesign Protocol (replaces retired `redesign-existing-projects`) | landing page/落地页, portfolio/作品集, marketing site/营销页, official website/官网, brand page/品牌页, non-templated website/不模板化, visual redesign/现有官网视觉重设计, premium consumer/高端消费, agency/创意代理, editorial/编辑感, Awwwards-lite | Dense dashboards, product workflows, data tables |
 | `image-to-code` | Image-first website design and high-fidelity implementation | screenshot to code/截图转代码, image to website/图片转网页, match this mockup/还原设计稿, generated comp to frontend/设计图转前端, high visual fidelity/高保真还原 | Pure UX audit, mobile-only concept images |
 | `imagegen-frontend-web` | Premium website section reference images, one image per section | generate website concepts/出网页概念图, landing page design references/落地页参考图, visual comps for every section/每个 section 出图, image direction before coding/先出图再写代码 | Code generation, mobile app screens |
 | `imagegen-frontend-mobile` | Premium mobile app screen and flow images | iOS/Android app mockups/移动端 mockup, onboarding flow images/引导流程图, mobile screen concepts/手机界面概念图, phone mockups/手机壳展示 | Websites, desktop dashboards, code |
@@ -47,8 +45,6 @@ Use this reference when more than one frontend skill could apply. Prefer one pri
 | `high-end-visual-design` | Premium agency visual overlay: typography, haptic cards, cinematic spacing, polished motion | make it feel expensive/更高级, high-end agency/高端代理商质感, $150k build, premium visual polish/高级视觉打磨 | Safety-critical utilitarian UI as a primary router |
 | `minimalist-ui` | Clean editorial/utilitarian minimalism | minimalist/极简, calm/克制, document-style/文档感, warm monochrome/暖单色, flat bento, no gradients/不要渐变, no heavy shadows/不要重阴影 | Rich brand/campaign motion |
 | `industrial-brutalist-ui` | Swiss mechanical, terminal, tactical telemetry aesthetic | brutalist/粗粝主义, declassified/解密档案感, command center/指挥中心, telemetry/遥测, raw industrial dashboard/工业仪表盘, devtool with edge/开发者工具硬核风 | Soft consumer onboarding |
-| `stitch-design-taste` | `taste-skill` style semantic `DESIGN.md` prompt rules | taste-skill 风格 `DESIGN.md`, semantic design system prompt/语义化设计系统提示词 | Direct Stitch MCP asset upload (use `stitch::manage-design-system`) |
-| `design-taste-frontend-v1` | Legacy v1 taste rules | user explicitly asks for v1/明确要 v1, older project depends on previous taste-skill behavior/旧项目依赖旧规则 | Default new frontend routing |
 
 ### D. GSAP Motion Suite
 
@@ -77,9 +73,9 @@ Use this reference when more than one frontend skill could apply. Prefer one pri
 7. If the deliverable is mobile screen images or app-flow images (without Stitch), choose `imagegen-frontend-mobile`.
 8. If the deliverable is website reference images only (without Stitch), choose `imagegen-frontend-web`.
 9. If the deliverable is code that must match a screenshot/mockup/generated image, choose `image-to-code`.
-10. If the work is an existing UI upgrade, choose `redesign-existing-projects`, then pick the surface companion:
-    - product/app/dashboard companion: `impeccable`
-    - landing/portfolio/marketing companion: `design-taste-frontend`
+10. If the work is an existing UI upgrade/redesign:
+    - product/app/dashboard/admin UI → `impeccable` (handles refinement & replacement worlds)
+    - landing/portfolio/marketing/editorial site → `design-taste-frontend` (§11 Redesign Protocol)
 11. If the surface is product UI, dashboard, admin, app shell, form, workflow, state design, or UX quality, choose `impeccable`.
 12. If the surface is landing, portfolio, marketing, editorial, event, product page, or brand website, choose `design-taste-frontend`.
 13. If the explicit focus is high-motion creative GSAP page engineering, choose `gpt-taste` (+ `gsap-react` or `gsap-frameworks`).
@@ -98,10 +94,9 @@ Use this reference when more than one frontend skill could apply. Prefer one pri
 | `impeccable` | `baseline-ui` | Adds Tailwind/component/a11y guardrails after UX and product decisions |
 | `impeccable` | `industrial-brutalist-ui` | Gives a dashboard/devtool a deliberate tactical aesthetic |
 | `impeccable` | `minimalist-ui` | Keeps product UI calm, sparse, and editorial |
-| `design-taste-frontend` | `baseline-ui` | Verifies implementation quality after visual direction |
+| `design-taste-frontend` | `baseline-ui` | Verifies implementation quality after visual direction or §11 redesign |
+| `design-taste-frontend` | `high-end-visual-design` | Adds premium agency polish overlay for marketing/brand redesigns |
 | `design-taste-frontend` | `gsap-react` + `gsap-scrolltrigger` | Adds React-safe GSAP motion on marketing/landing pages |
-| `redesign-existing-projects` | `impeccable` | Existing product UI redesign |
-| `redesign-existing-projects` | `design-taste-frontend` | Existing marketing/portfolio redesign |
 | `image-to-code` | `baseline-ui` | Checks accessibility/layout quality after matching the image |
 | `brandkit` | `high-end-visual-design` | Adds premium agency-level art direction |
 | `gpt-taste` | `gsap-react` + `gsap-scrolltrigger` + `gsap-performance` | Production-safe React GSAP choreography without memory leaks or jank |
@@ -111,18 +106,17 @@ Use this reference when more than one frontend skill could apply. Prefer one pri
 ## Conflict Rules
 
 - `impeccable` v4+ sub-commands: `polish`, `critique`, `audit`, `harden`, `bolder`, `quieter`, `distill`, `animate`, `colorize`, `typeset`, `layout`, `delight`, `overdrive`, `clarify`, `adapt`, `optimize`, `onboard`, `shape`, `extract`, `init`, `document`, `live` are all inside `impeccable` — load `impeccable` + its `reference/<cmd>.md`, never treat them as missing external skills.
-- `stitch::manage-design-system` vs `design-md` vs `taste-design` vs `stitch-design-taste`:
+- `stitch::manage-design-system` vs `design-md` vs `taste-design`:
   - Existing Stitch screens → `design-md` extracts `.stitch/DESIGN.md`;
-  - New Stitch project needing high-taste `DESIGN.md` → `taste-design` (or `stitch-design-taste` if `taste-skill` style preferred);
+  - New Stitch project needing high-taste `DESIGN.md` → `taste-design`;
   - Syncing/applying that `DESIGN.md` to Stitch MCP → `stitch::manage-design-system`.
 - `stitch::generate-design` vs `imagegen-frontend-web`: use `stitch::generate-design` when the user wants Stitch MCP screens/HTML/variants; use `imagegen-frontend-web` only when Stitch MCP is unavailable or static concept images are requested.
 - `stitch::react-components` / `react-vite-dashboard` vs toolkit Zero-Mock & FSD rules: Stitch build skills default to flat `src/components/` + `src/data/mockData.ts`. In AI Project Toolkit repos, always map output into `specs/frontend-skeleton-spec.md` FSD layers and strip `mockData.ts` from production paths.
 - `gsap-react` vs `gsap-frameworks` vs `gsap-core`: use `gsap-react` for React/Next.js (`useGSAP`); use `gsap-frameworks` for Vue/Nuxt/Svelte/SvelteKit; combine with `gsap-core` / `gsap-scrolltrigger` / `gsap-timeline` for motion APIs and `gsap-performance` for 60fps optimization.
-- `impeccable` and `design-taste-frontend`: choose by surface. Product tools and dashboards go to `impeccable`; marketing, landing, portfolio, and editorial pages go to `design-taste-frontend`.
+- `impeccable` and `design-taste-frontend`: choose by surface. Product tools, dashboards, and app redesigns go to `impeccable`; marketing, landing, portfolio, editorial pages, and site redesigns (§11) go to `design-taste-frontend`.
 - `baseline-ui` and visual design skills: `baseline-ui` validates implementation. It should not choose the art direction.
 - `brandkit` and `baseline-ui`: `brandkit` designs identity and icon language; `baseline-ui` checks icon buttons and UI accessibility.
 - `high-end-visual-design`, `minimalist-ui`, and `industrial-brutalist-ui`: treat these as style overlays unless the user explicitly asks for that style as the main artifact.
-- `full-output-enforcement`: add only when completeness is a risk; it does not decide design.
 
 ## Trigger Examples
 
@@ -133,7 +127,7 @@ Use this reference when more than one frontend skill could apply. Prefer one pri
 | "Push our current React app back into Stitch so we can iterate visually" | primary `stitch::code-to-design`, support `stitch::extract-static-html` + `stitch::extract-design-md` + `stitch::upload-to-stitch` |
 | "Build a multi-page marketing site in Stitch iteratively" | primary `stitch-loop`, support `site-md` + `design-md`, validation Chrome DevTools comparison |
 | "Make this SaaS dashboard feel production-ready" | primary `impeccable`, validation `baseline-ui` |
-| "Redesign this old marketing site without breaking behavior" | primary `redesign-existing-projects`, support `design-taste-frontend`, validation `baseline-ui` |
+| "Redesign this old marketing site without breaking behavior" | primary `design-taste-frontend` (§11 Redesign Protocol), support `high-end-visual-design`, validation `baseline-ui` |
 | "Recreate this screenshot as a React page" | primary `image-to-code`, validation `baseline-ui` |
 | "Add GSAP ScrollTrigger pinning to this React landing page" | primary `design-taste-frontend` (or `gpt-taste`), support `gsap-react` + `gsap-scrolltrigger`, validation `gsap-performance` + `baseline-ui` |
 | "Use GSAP scroll pinning in this Svelte page and clean it up on unmount" | primary `gsap-frameworks`, support `gsap-scrolltrigger` + `gsap-performance` |
@@ -142,10 +136,10 @@ Use this reference when more than one frontend skill could apply. Prefer one pri
 | "把现有前端项目反向导入 Stitch 做改版" | primary `stitch::code-to-design`, support `stitch::extract-static-html` + `stitch::extract-design-md` + `stitch::upload-to-stitch` |
 | "把这个 SaaS dashboard 做得更像生产级产品" | primary `impeccable`, validation `baseline-ui` |
 | "帮我用 impeccable polish / audit 优化这个页面" | primary `impeccable`, validation `baseline-ui` |
+| "帮我 redesign 这个旧官网，不要破坏功能" | primary `design-taste-frontend` (§11 Redesign Protocol), support `high-end-visual-design`, validation `baseline-ui` |
 | "React 页面用 GSAP Timeline + ScrollTrigger 做开场动效" | primary `design-taste-frontend`, support `gsap-react` + `gsap-timeline` + `gsap-scrolltrigger`, validation `gsap-performance` |
 | "给这个 AI 工具做 logo、品牌板和 icon language" | primary `brandkit`, support `high-end-visual-design` |
 | "检查这个 Tailwind component 有没有 UI 问题" | primary `baseline-ui` |
-| "完整输出所有文件，不要省略" | add `full-output-enforcement` to the selected primary skill |
 
 ## Recommended Routing Note
 

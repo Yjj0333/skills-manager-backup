@@ -22,7 +22,7 @@ Front door for **concrete UI build, Google Stitch MCP visual prototyping, redesi
    - Code → Stitch: `stitch::code-to-design`, `stitch::extract-static-html`
 3. **`前端-动效视觉` Preset (On-Demand Motion, Brand & Style Extensions)**:
    - GSAP (6): `gsap-core`, `gsap-react`, `gsap-scrolltrigger`, `gsap-timeline`, `gsap-performance`, `gsap-frameworks` (Vue/Nuxt/Svelte)
-   - Visual / brand / image: `gpt-taste`, `brandkit`, `redesign-existing-projects`, `image-to-code`, `imagegen-frontend-web`, `imagegen-frontend-mobile`, `high-end-visual-design`, `minimalist-ui`, `industrial-brutalist-ui`, `full-output-enforcement`
+   - Visual / brand / image: `gpt-taste`, `brandkit`, `image-to-code`, `imagegen-frontend-web`, `imagegen-frontend-mobile`, `high-end-visual-design`, `minimalist-ui`, `industrial-brutalist-ui`
 
 ## Quick Routing Table
 
@@ -30,7 +30,7 @@ Front door for **concrete UI build, Google Stitch MCP visual prototyping, redesi
 |---|---|---|---|
 | Production app UI, dashboard, forms, polish/audit | `impeccable` | existing design system / `shadcn-ui` | `baseline-ui` |
 | Landing page, portfolio, marketing, editorial | `design-taste-frontend` | `high-end-visual-design` (if needed) | `baseline-ui` |
-| Existing site/app visual upgrade | `redesign-existing-projects` | `impeccable` (app) / `design-taste-frontend` (site) | `baseline-ui` |
+| Existing site/app visual upgrade | `design-taste-frontend` (§11 Redesign Protocol, sites) / `impeccable` (app UI) | `high-end-visual-design` (if needed) | `baseline-ui` |
 | Stitch visual prototype / edit / variants | `stitch::generate-design` | `stitch::manage-design-system`, `enhance-prompt` | Stitch screenshot audit |
 | Stitch `DESIGN.md` & MCP sync | `stitch::manage-design-system` | `design-md` or `taste-design`; `stitch::upload-to-stitch` (>5KB) | User confirmation first |
 | Stitch multi-page prototype loop | `stitch-loop` | `site-md`, `design-md` | Browser vs `.stitch/designs/` |
@@ -47,7 +47,7 @@ Front door for **concrete UI build, Google Stitch MCP visual prototyping, redesi
 3. **Stitch → Production Code Hygiene (FSD + Zero-Mock)**:
    - `.stitch/designs/` is design staging only.
    - When converting Stitch HTML to code (`stitch::react-components`, `react-vite-dashboard`), refactor into `specs/frontend-skeleton-spec.md` FSD layers (`app → pages → widgets → features/<domain> → entities → shared`), wire real `features/*/api/` endpoints, and **strip/relocate generated `src/data/mockData.ts`** (preview-only mocks belong exclusively in dev-gated `mocks/`, never inside formal `pages/`/`components/`/`features/`/`services/` or silent `catch` fallbacks).
-4. **Toolkit & Style Discipline**: Inspect existing code first; do not override `specs/project-brief-spec.md`, `specs/tech-stack-spec.md`, or `specs/frontend-skeleton-spec.md`. Run `baseline-ui` last on Tailwind/component edits; use `full-output-enforcement` only when completeness is at risk.
+4. **Toolkit & Style Discipline**: Inspect existing code first; do not override `specs/project-brief-spec.md`, `specs/tech-stack-spec.md`, or `specs/frontend-skeleton-spec.md`. Run `baseline-ui` last on Tailwind/component edits.
 
 ## Output Shape
 
