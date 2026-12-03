@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "21c2b4e2-d527-4251-853b-f2e02fd66849",
+  "path": "academic-research-suite",
+  "path_key": "academic-research-suite",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Imbad0202/academic-research-skills-codex/tree/main/plugins/ars-codex/skills/academic-research-suite",
+    "subpath": "plugins/ars-codex/skills/academic-research-suite",
+    "branch": "main"
+  }
+}
