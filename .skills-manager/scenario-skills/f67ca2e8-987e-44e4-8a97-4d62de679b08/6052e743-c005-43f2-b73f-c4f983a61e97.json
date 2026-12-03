@@ -4,16 +4,16 @@
   "skill_id": "6052e743-c005-43f2-b73f-c4f983a61e97",
   "sort_order": 1,
   "tools": {
-    "antigravity": false,
-    "claude_code": false,
-    "codebuddy": false,
-    "codex": false,
-    "deepseek_harness": false,
-    "doubao": false,
-    "gemini_cli": false,
-    "github_copilot": false,
-    "opencode": false,
-    "qoder": false,
+    "antigravity": true,
+    "claude_code": true,
+    "codebuddy": true,
+    "codex": true,
+    "deepseek_harness": true,
+    "doubao": true,
+    "gemini_cli": true,
+    "github_copilot": true,
+    "opencode": true,
+    "qoder": true,
     "workbuddy": false
   }
 }
