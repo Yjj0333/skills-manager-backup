@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "e4d82c80-0421-459c-b59b-4901cd16d5bb",
+  "path": "deep-research",
+  "path_key": "deep-research",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Imbad0202/academic-research-skills",
+    "subpath": "deep-research",
+    "branch": null
+  }
+}

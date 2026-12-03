@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "73203f9f-cb17-41d0-9a71-c2bb965e905a",
+  "path": "sr-screener",
+  "path_key": "sr-screener",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Imbad0202/academic-research-skills",
+    "subpath": "sr-screener",
+    "branch": null
+  }
+}

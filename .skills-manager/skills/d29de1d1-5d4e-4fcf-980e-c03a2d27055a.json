@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "d29de1d1-5d4e-4fcf-980e-c03a2d27055a",
+  "path": "academic-pipeline",
+  "path_key": "academic-pipeline",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Imbad0202/academic-research-skills",
+    "subpath": "academic-pipeline",
+    "branch": null
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "56f513a4-e300-4d98-ad78-095f9e38c0ce",
+  "path": "academic-paper-reviewer",
+  "path_key": "academic-paper-reviewer",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Imbad0202/academic-research-skills",
+    "subpath": "academic-paper-reviewer",
+    "branch": null
+  }
+}
