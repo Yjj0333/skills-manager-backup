@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "81869d9f-d40f-4a26-818c-543109cefab7",
+  "path": "academic-paper-reviewer-2",
+  "path_key": "academic-paper-reviewer-2",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/academic-research-skills-agy",
+    "subpath": "skills\\academic-paper-reviewer",
+    "branch": null
+  }
+}

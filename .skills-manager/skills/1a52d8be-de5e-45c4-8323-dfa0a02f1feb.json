@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "1a52d8be-de5e-45c4-8323-dfa0a02f1feb",
+  "path": "academic-pipeline-2",
+  "path_key": "academic-pipeline-2",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/academic-research-skills-agy",
+    "subpath": "skills\\academic-pipeline",
+    "branch": null
+  }
+}

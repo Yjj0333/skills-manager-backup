@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "5db9ab04-9659-4312-b60d-e390989f8f51",
+  "path": "deep-research-2",
+  "path_key": "deep-research-2",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/academic-research-skills-agy",
+    "subpath": "skills\\deep-research",
+    "branch": null
+  }
+}

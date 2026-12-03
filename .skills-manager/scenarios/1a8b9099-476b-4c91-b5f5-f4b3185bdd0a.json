@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "scenario_id": "1a8b9099-476b-4c91-b5f5-f4b3185bdd0a",
+  "name": "论文02",
+  "description": "论文工作流",
+  "icon": "briefcase",
+  "sort_order": 999
+}

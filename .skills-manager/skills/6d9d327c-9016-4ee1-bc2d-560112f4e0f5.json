@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "6d9d327c-9016-4ee1-bc2d-560112f4e0f5",
+  "path": "academic-paper-2",
+  "path_key": "academic-paper-2",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/academic-research-skills-agy",
+    "subpath": "skills\\academic-paper",
+    "branch": null
+  }
+}

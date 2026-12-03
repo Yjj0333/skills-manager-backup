@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "65bcc090-a830-49bc-b45f-ef91f3746132",
+  "path": "sr-screener-2",
+  "path_key": "sr-screener-2",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/academic-research-skills-agy",
+    "subpath": "skills\\sr-screener",
+    "branch": null
+  }
+}
