@@ -5,9 +5,9 @@
   "sort_order": 1,
   "tools": {
     "antigravity": true,
-    "claude_code": true,
+    "claude_code": false,
     "codebuddy": true,
-    "codex": true,
+    "codex": false,
     "deepseek_harness": true,
     "doubao": true,
     "gemini_cli": true,
