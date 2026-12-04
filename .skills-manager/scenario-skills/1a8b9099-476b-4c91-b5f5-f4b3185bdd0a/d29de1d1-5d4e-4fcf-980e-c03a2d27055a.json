@@ -8,7 +8,7 @@
     "claude_code": true,
     "codebuddy": false,
     "codex": false,
-    "deepseek_harness": true,
+    "deepseek_harness": false,
     "doubao": false,
     "gemini_cli": false,
     "github_copilot": false,

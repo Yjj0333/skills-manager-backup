@@ -6,14 +6,14 @@
   "tools": {
     "antigravity": true,
     "claude_code": false,
-    "codebuddy": true,
+    "codebuddy": false,
     "codex": false,
-    "deepseek_harness": true,
-    "doubao": true,
-    "gemini_cli": true,
-    "github_copilot": true,
-    "opencode": true,
-    "qoder": true,
-    "workbuddy": true
+    "deepseek_harness": false,
+    "doubao": false,
+    "gemini_cli": false,
+    "github_copilot": false,
+    "opencode": false,
+    "qoder": false,
+    "workbuddy": false
   }
 }
