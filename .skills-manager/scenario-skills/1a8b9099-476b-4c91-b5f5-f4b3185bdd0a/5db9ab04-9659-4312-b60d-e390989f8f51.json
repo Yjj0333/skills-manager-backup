@@ -5,14 +5,14 @@
   "sort_order": 3,
   "tools": {
     "antigravity": true,
-    "claude_code": true,
+    "claude_code": false,
     "codebuddy": true,
-    "codex": true,
+    "codex": false,
     "deepseek_harness": true,
     "doubao": true,
     "gemini_cli": true,
-    "github_copilot": true,
-    "opencode": true,
+    "github_copilot": false,
+    "opencode": false,
     "qoder": true,
     "workbuddy": true
   }
