@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "618d2163-3d7c-4421-ad29-7936e5c7c23b",
+  "path": "karpathy-guidelines",
+  "path_key": "karpathy-guidelines",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "szkocot/andrej-karpathy-skills/karpathy-guidelines",
+    "subpath": "skills\\karpathy-guidelines",
+    "branch": null
+  }
+}

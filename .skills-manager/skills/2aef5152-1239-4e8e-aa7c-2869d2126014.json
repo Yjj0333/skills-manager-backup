@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "2aef5152-1239-4e8e-aa7c-2869d2126014",
+  "path": "deslop",
+  "path_key": "deslop",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "cursor/plugins/deslop",
+    "subpath": "cursor-team-kit\\skills\\deslop",
+    "branch": null
+  }
+}
