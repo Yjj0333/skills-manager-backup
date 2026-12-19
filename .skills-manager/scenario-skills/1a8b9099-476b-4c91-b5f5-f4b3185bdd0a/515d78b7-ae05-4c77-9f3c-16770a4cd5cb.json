@@ -8,6 +8,8 @@
     "claude_code": true,
     "codebuddy": true,
     "codex": false,
+    "command_code": true,
+    "cursor": true,
     "deepseek_harness": true,
     "doubao": true,
     "gemini_cli": true,
