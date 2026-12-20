@@ -1,12 +1,23 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseYaml, stringifyYaml } from "../scripts/lib/simple-yaml.mjs";
-import { diagnoseTension } from "../scripts/novel_cli.mjs";
+import {
+  buildMarketContext,
+  diagnoseTension,
+  hasPrivateUseCharacters,
+  parseFanqieDetail,
+  parseFanqieRanking,
+  parseJinjiangRanking,
+  parseQidianRanking,
+  renderMarketRadarHtml,
+  runTransactionalWrites,
+  scanMarketRadar,
+} from "../scripts/novel_cli.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(__dirname, "../scripts/novel_cli.mjs");
@@ -569,6 +580,13 @@ test("7. Obsidian layout (default) end-to-end: frontmatter chars, timeline/items
     assert.equal(commitRes.json.chapterPath, "02_正文/第001章_雨夜旧仓.md");
     assert.deepEqual(commitRes.json.createdCharacters, ["00_设定/人物/陈管事.md"]);
     assert.equal(commitRes.json.syncedObsidianFiles.length, 3);
+    assert.equal(commitRes.json.dashboardFile, "00_作品总览.md");
+    const dashContent = await readFile(path.join(vaultDir, "00_作品总览.md"), "utf8");
+    assert.ok(dashContent.includes("[[第001章_雨夜旧仓]]"));
+    const statsRes = runCli(["stats", vaultDir]);
+    assert.equal(statsRes.status, 0);
+    assert.equal(statsRes.json.chapterCount, 1);
+    assert.ok(statsRes.json.totalChars > 0);
 
     // Check auto-prepended frontmatter on new character card
     const chenCard = await readFile(path.join(vaultDir, "00_设定/人物/陈管事.md"), "utf8");
@@ -669,5 +687,760 @@ test("9. sync-obsidian never overwrites handwritten Obsidian notes inside or wit
     assert.ok(after2.includes("第10章一定要让老周重新出场！"), "header handwritten note preserved");
     assert.ok(after2.includes("这里留个反转空间。"), "footer handwritten note preserved");
     assert.ok(after2.includes("已回收（Resolved）"));
+  });
+});
+
+test("10. market radar parsers keep bounded metadata, prevent cross-board mixing, and hydrate Fanqie PUA text", async () => {
+  const qidianSource = { id: "qidian-new", platform: "qidian", label: "起点中文网 · 新书榜", sourceUrl: "https://m.qidian.com/rank/" };
+  const qHtml = [
+    '<a href="/book/123"><h2 title="新书榜第1位">雾港来信</h2><p class="subTitle">南舟 · 都市异能 · 连载</p></a>',
+    '<a href="/book/999"><h2 title="畅销榜第1位">不应混入</h2><p class="subTitle">某人 · 玄幻 · 连载</p></a>',
+  ].join("");
+  const qItems = parseQidianRanking(qHtml, qidianSource);
+  assert.equal(qItems.length, 1);
+  assert.equal(qItems[0].title, "雾港来信");
+  assert.equal(qItems[0].author, "南舟");
+  assert.equal(qItems[0].category, "都市异能");
+  assert.equal(qItems[0].heatLabel, "连载");
+
+  const jjSource = { id: "jinjiang-new-author", platform: "jinjiang", label: "晋江文学城 · 新晋作者榜", sourceUrl: "https://m.jjwxc.net/rank/naturalmore/29" };
+  const jjItems = parseJinjiangRanking('<li><a href="/book2/456">[综英美]80%领主，20%超人</a></li>', jjSource);
+  assert.equal(jjItems.length, 1);
+  assert.equal(jjItems[0].title, "[综英美]80%领主，20%超人");
+  assert.equal(jjItems[0].author, undefined);
+
+  const fqSource = { id: "fanqie-new", platform: "fanqie", label: "番茄小说 · 新书榜", sourceUrl: "https://fanqienovel.com/rank/1_1" };
+  const fqHtml = [
+    '<main>',
+    '<div class="rank-book-item"><div class="book-item-index"><h1>01</h1></div><div class="title"><a href="/page/789">西幻: 禁术随便放，姐姐随便撩</a></div><div class="author"><a><span>棠花又开了</span></a></div><div class="book-item-footer">连载中 在读：12万</div></div>',
+    '<div class="rank-book-item"><div class="book-item-index"><h1>02</h1></div><div class="title"><a href="/page/790">退休勇\uE4C4买\uE531魔王</a></div><div class="author"><a><span>晴空</span></a></div><div class="book-item-footer">连载中 在读：9万</div></div>',
+    '<div class="rank-book-item"><div class="book-item-index"><h1>03</h1></div><div class="title"><a href="/page/791">坏掉的\uE4C4书名</a></div><div class="author"><a><span>某人</span></a></div><div class="book-item-footer">连载中</div></div>',
+    '</main>',
+  ].join("");
+  const fqItems = parseFanqieRanking(fqHtml, fqSource);
+  assert.equal(fqItems.length, 3);
+  assert.equal(hasPrivateUseCharacters(fqItems[1].title), true);
+  const repaired = parseFanqieDetail('<h1>退休勇者买下魔王</h1><a class="author-name-text">晴空飞鸟</a>', fqItems[1]);
+  assert.equal(repaired.title, "退休勇者买下魔王");
+  assert.equal(repaired.author, "晴空飞鸟");
+
+  await withTempDir(async (tmp) => {
+    const snap = await scanMarketRadar(tmp, {
+      fetcher: async (url) => {
+        const u = String(url);
+        if (u.includes("qidian.com/rank/hotsales")) return new Response("err", { status: 503 });
+        if (u.includes("fanqienovel.com/page/790")) return new Response('<h1>退休勇者买下魔王</h1><a class="author-name-text">晴空飞鸟</a>');
+        if (u.includes("fanqienovel.com/page/791")) return new Response("<h1>仍含\uE4C4乱码</h1>");
+        if (u.includes("fanqienovel.com")) return new Response(fqHtml);
+        if (u.includes("jjwxc.net")) {
+          // Encode GB18030-compatible ASCII title for test response buffer
+          return new Response(Buffer.from('<li><a href="/book2/456">[综英美]80%领主，20%超人</a></li>', "utf8"));
+        }
+        return new Response(qHtml);
+      },
+    });
+    assert.equal(snap.sources.filter((s) => s.status === "failed").length, 1);
+    const fqNewItems = snap.items.filter((i) => i.sourceId === "fanqie-new");
+    assert.equal(fqNewItems.length, 2, "unreadable PUA item dropped after detail fetch failed");
+    assert.equal(fqNewItems[0].title, "西幻: 禁术随便放，姐姐随便撩");
+    assert.equal(fqNewItems[1].title, "退休勇者买下魔王");
+  });
+});
+
+test("11. market radar archives history, preserves tricky YAML titles, and rejects path traversal", async () => {
+  await withTempDir(async (tmp) => {
+    let title = "[综英美]80%领主，20%超人";
+    const fetcher = async (url) => {
+      const u = String(url);
+      if (u.includes("qidian.com/rank/hotsales")) return new Response("err", { status: 503 });
+      if (u.includes("fanqienovel.com")) return new Response('<main><div class="rank-book-item"><div class="book-item-index"><h1>01</h1></div><div class="title"><a href="/page/1">西幻: 禁术随便放</a></div><div class="author"><a><span>棠花</span></a></div><div class="book-item-footer">在读：5万</div></div></main>');
+      if (u.includes("jjwxc.net")) return new Response(`<li><a href="/book2/1">${title}</a></li>`);
+      return new Response(`<a href="/book/1"><h2 title="新书榜第1位">${title}</h2><p class="subTitle">南舟 · 奇幻 · 连载</p></a>`);
+    };
+    const first = await scanMarketRadar(tmp, { platforms: ["qidian", "fanqie"], fetcher });
+    title = "老实人穿成恶毒女配后";
+    const second = await scanMarketRadar(tmp, { platforms: ["qidian", "fanqie"], fetcher });
+    assert.ok(Date.parse(second.capturedAt) > Date.parse(first.capturedAt), "monotonic capturedAt");
+
+    const hist = runCli(["market-history", tmp, "--in-place"]);
+    assert.equal(hist.status, 0);
+    assert.equal(hist.json.count, 2);
+
+    const firstDetail = runCli(["market-history", tmp, "--in-place", "--captured-at", first.capturedAt]);
+    assert.equal(firstDetail.status, 0);
+    assert.equal(firstDetail.json.snapshot.items.find((i) => i.sourceId === "qidian-new").title, "[综英美]80%领主，20%超人");
+    assert.equal(firstDetail.json.snapshot.items.find((i) => i.sourceId === "fanqie-new").title, "西幻: 禁术随便放");
+
+    const bad = runCli(["market-history", tmp, "--in-place", "--captured-at", "../../latest"]);
+    assert.notEqual(bad.status, 0);
+    assert.equal(bad.json.code, "INVALID_CAPTURED_AT");
+  });
+});
+
+test("12. CLI market-scan/context/save-summary/export-html enforce evidence grounding and preserve handwritten notes", async () => {
+  await withTempDir(async (tmp) => {
+    const radarDir = path.join(tmp, "radar");
+    const importPath = path.join(tmp, "import.json");
+    await writeFile(importPath, JSON.stringify({
+      capturedAt: "2026-12-20T01:00:00.000Z",
+      items: [
+        { id: "fq-1", sourceId: "fanqie-new", platform: "fanqie", rank: 1, title: "西幻：我的女仆全是灭国级灾厄", author: "绒默滴滴", heatLabel: "在读：8万", sourceUrl: "https://fanqienovel.com/page/101" },
+        { id: "fq-2", sourceId: "fanqie-new", platform: "fanqie", rank: 2, title: "龙骑士：银龙小姐，别炸我了啊！", author: "鱼伞吹泡泡", heatLabel: "在读：6万", sourceUrl: "https://fanqienovel.com/page/102" },
+        { id: "jj-1", sourceId: "jinjiang-new-author", platform: "jinjiang", rank: 1, title: "老实人穿成恶毒女配后", sourceUrl: "https://m.jjwxc.net/book2/201" },
+        { id: "jj-2", sourceId: "jinjiang-new-author", platform: "jinjiang", rank: 2, title: "[综英美]80%领主，20%超人", sourceUrl: "https://m.jjwxc.net/book2/202" },
+        { id: "jj-dup", sourceId: "jinjiang-new-author", platform: "jinjiang", rank: 3, title: "重复链接应去重", sourceUrl: "https://m.jjwxc.net/book2/202" },
+      ],
+    }), "utf8");
+
+    const scan1 = runCli(["market-scan", radarDir, "--from-file", importPath, "--html"]);
+    assert.equal(scan1.status, 0);
+    assert.equal(scan1.json.mode, "project");
+    assert.equal(scan1.json.radarRoot, path.join(radarDir, "market-radar"));
+
+    // Verify context filtering & deduplication
+    const ctx = runCli(["market-context", radarDir, "--platforms", "fanqie,jinjiang", "--exclude-ids", "fq-2"]);
+    assert.equal(ctx.status, 0);
+    assert.equal(ctx.json.selectedCount, 3, "excluded fq-2 and deduped jj-dup");
+
+    // Verify evidence grounding rejects hallucinated evidence
+    const badSummaryPath = path.join(tmp, "bad-summary.json");
+    await writeFile(badSummaryPath, JSON.stringify({
+      overview: "公开快照显示西幻与穿书题材并行出现，这只是偏好信号，不是成功保证。",
+      genres: [
+        { name: "西幻反差", observation: "榜单上出现多部西幻反差题材作品。", evidence: ["不存在的虚构书名XYZ"] },
+        { name: "穿书轻喜", observation: "榜单可见穿书反派视角的轻量互动。", evidence: ["老实人穿成恶毒女配后"] },
+      ],
+      feelCards: [
+        { id: "c1", label: "高反差搭档", prompt: "我想写主角与强力但难搞的搭档在西幻世界并肩解决危机的原创长篇。", reason: "来自公开快照的西幻搭档信号。" },
+        { id: "c2", label: "错位身份局", prompt: "我想写主角陷入误会身份后靠务实行动翻盘的原创轻喜长篇小说。", reason: "来自公开快照的穿书错位信号。" },
+        { id: "c3", label: "领地经营线", prompt: "我想写主角在高压领地环境中靠经营与规则积累势力的原创故事。", reason: "来自公开快照的领主元素信号。" },
+        { id: "c4", label: "日常藏大招", prompt: "我想写外表克制普通的主角在危机时刻展现底牌的原创故事。", reason: "来自公开快照的反差人设信号。" },
+      ],
+    }), "utf8");
+    const badRes = runCli(["market-save-summary", radarDir, "--input", badSummaryPath, "--selected-ids", "fq-1,jj-1,jj-2"]);
+    assert.notEqual(badRes.status, 0);
+    assert.equal(badRes.json.code, "MARKET_EVIDENCE_NOT_FOUND");
+
+    // Accept fenced JSON response with grounded evidence
+    const goodSummaryPath = path.join(tmp, "good-summary.txt");
+    const goodObj = {
+      overview: "公开快照显示西幻与穿书题材并行出现，这只是当前公开榜单的偏好信号，不是成功保证。",
+      genres: [
+        { name: "西幻反差", observation: "番茄新书榜前排可见西幻与强反差搭档组合。", evidence: ["西幻：我的女仆全是灭国级灾厄"] },
+        { name: "穿书错位", observation: "晋江新晋作者榜可见老实人穿成反派配角的设定。", evidence: ["老实人穿成恶毒女配后"] },
+      ],
+      feelCards: [
+        { id: "c1", label: "高反差搭档", prompt: "我想写主角与强力但难搞的搭档在西幻世界并肩解决危机的原创长篇。", reason: "来自公开快照的西幻搭档信号。" },
+        { id: "c2", label: "错位身份局", prompt: "我想写主角陷入误会身份后靠务实行动翻盘的原创轻喜长篇小说。", reason: "来自公开快照的穿书错位信号。" },
+        { id: "c3", label: "领地经营线", prompt: "我想写主角在高压领地环境中靠经营与规则积累势力的原创故事。", reason: "来自公开快照的领主元素信号。" },
+        { id: "c4", label: "日常藏大招", prompt: "我想写外表克制普通的主角在危机时刻展现底牌的原创故事。", reason: "来自公开快照的反差人设信号。" },
+      ],
+    };
+    await writeFile(goodSummaryPath, `\`\`\`json\n${JSON.stringify(goodObj)}\n\`\`\`\n`, "utf8");
+    const goodRes = runCli(["market-save-summary", radarDir, "--input", goodSummaryPath, "--selected-ids", "fq-1,jj-1,jj-2", "--html"]);
+    assert.equal(goodRes.status, 0);
+    assert.equal(goodRes.json.warnings.length, 0);
+    assert.match(goodRes.json.quickStartSeeds.genres[0].guidedPrompt, /不要模仿或复制/);
+    assert.match(goodRes.json.quickStartSeeds.genres[0].autonomousPrompt, /全自动开书授权/);
+
+    // Verify HTML renders escaped content and interactive controls
+    const html = await readFile(goodRes.json.reports.html, "utf8");
+    assert.ok(html.includes("热门题材雷达"));
+    assert.ok(html.includes("作者未公开"));
+    assert.ok(html.includes("复制 AI 分析指令"));
+    assert.ok(html.includes("高反差搭档"));
+
+    // Verify HTML escaping against XSS payloads
+    const xssHtml = renderMarketRadarHtml({
+      schemaVersion: 1,
+      capturedAt: "2026-12-20T02:00:00.000Z",
+      sources: [{ id: "fanqie-new", platform: "fanqie", label: "番茄", sourceUrl: "https://fanqienovel.com/rank/1_1", status: "succeeded", itemCount: 1 }],
+      items: [{ id: "x1", sourceId: "fanqie-new", platform: "fanqie", rank: 1, title: "</script><img src=x onerror=alert(1)>", sourceUrl: "https://fanqienovel.com/page/1" }],
+    }, null);
+    assert.ok(!xssHtml.includes("</script><img"));
+    assert.ok(xssHtml.includes("\\u003c/script\\u003e"));
+
+    // Verify non-destructive sync block preserves user notes outside ani-sync markers
+    const mdPath = goodRes.json.reports.summaryMd;
+    const prevMd = await readFile(mdPath, "utf8");
+    await writeFile(mdPath, `${prevMd}\n## 作者手写备忘\n这个方向可以结合商战试试！\n`, "utf8");
+    const rerun = runCli(["market-save-summary", radarDir, "--input", goodSummaryPath, "--selected-ids", "fq-1,jj-1,jj-2"]);
+    assert.equal(rerun.status, 0);
+    const afterMd = await readFile(mdPath, "utf8");
+    assert.ok(afterMd.includes("这个方向可以结合商战试试！"));
+
+    // Verify saving summary for an older snapshot does NOT clobber latest genre-summary.yaml
+    const import2Path = path.join(tmp, "import2.json");
+    await writeFile(import2Path, JSON.stringify({
+      capturedAt: "2026-12-20T03:00:00.000Z",
+      items: [
+        { id: "n1", sourceId: "qidian-new", platform: "qidian", rank: 1, title: "新快照第一名", author: "作者甲", category: "科幻", sourceUrl: "https://m.qidian.com/book/901" },
+        { id: "n2", sourceId: "qidian-new", platform: "qidian", rank: 2, title: "新快照第二名", author: "作者乙", category: "仙侠", sourceUrl: "https://m.qidian.com/book/902" },
+      ],
+    }), "utf8");
+    assert.equal(runCli(["market-scan", radarDir, "--from-file", import2Path]).status, 0);
+    const oldSave = runCli(["market-save-summary", radarDir, "--captured-at", "2026-12-20T01:00:00.000Z", "--input", goodSummaryPath, "--selected-ids", "fq-1,jj-1,jj-2"]);
+    assert.equal(oldSave.status, 0);
+    const latestAfterOld = parseYaml(await readFile(path.join(radarDir, "market-radar", "genre-summary.yaml"), "utf8"));
+    assert.equal(latestAfterOld.snapshotCapturedAt, "2026-12-20T01:00:00.000Z"); // still points to prior latest summary until new one saved
+    const histOld = runCli(["market-history", radarDir, "--captured-at", "2026-12-20T01:00:00.000Z"]);
+    assert.equal(histOld.json.summaryCurrent, true);
+  });
+});
+
+test("13. Obsidian vault integration keeps market radar files out of status untracked list", async () => {
+  await withTempDir(async (tmp) => {
+    const vaultDir = path.join(tmp, "obsidian-novel");
+    assert.equal(runCli(["init", vaultDir, "--title", "扫榜联动测试", "--layout", "obsidian"]).status, 0);
+    const importPath = path.join(tmp, "rankings.json");
+    await writeFile(importPath, JSON.stringify({
+      items: [
+        { id: "o1", sourceId: "fanqie-reading", platform: "fanqie", rank: 1, title: "旧仓异事录", author: "林风", heatLabel: "在读：20万", sourceUrl: "https://fanqienovel.com/page/501" },
+        { id: "o2", sourceId: "qidian-new", platform: "qidian", rank: 1, title: "规则商行", author: "青木", category: "悬疑", sourceUrl: "https://m.qidian.com/book/502" },
+      ],
+    }), "utf8");
+    const scanRes = runCli(["market-scan", vaultDir, "--from-file", importPath, "--html"]);
+    assert.equal(scanRes.status, 0);
+    assert.equal(scanRes.json.mode, "obsidian");
+    assert.equal(scanRes.json.reportDir, path.join(vaultDir, "00_市场雷达"));
+    assert.ok(scanRes.json.radarRoot.includes(path.join(".ani-novel", "market-radar")));
+
+    const st = runCli(["status", vaultDir]);
+    assert.equal(st.status, 0);
+    assert.deepEqual(st.json.untracked, []);
+  });
+});
+
+test("14. resolveMarketPaths routes uninitialized Obsidian vaults, plain projects, and --in-place cleanly", async () => {
+  await withTempDir(async (tmp) => {
+    const importPath = path.join(tmp, "rankings.json");
+    await writeFile(importPath, JSON.stringify({
+      items: [
+        { id: "a1", sourceId: "fanqie-new", platform: "fanqie", rank: 1, title: "雾港铁律", author: "林风", sourceUrl: "https://fanqienovel.com/page/601" },
+      ],
+    }), "utf8");
+
+    // 1) Outermost Obsidian vault (has .obsidian/ only, no novel-state.yaml) -> outermost 00_市场雷达 + .ani-novel/market-radar
+    const obsDir = path.join(tmp, "my-obsidian-vault");
+    await mkdir(path.join(obsDir, ".obsidian"), { recursive: true });
+    const obsScan = runCli(["market-scan", obsDir, "--from-file", importPath]);
+    assert.equal(obsScan.status, 0);
+    assert.equal(obsScan.json.mode, "obsidian-vault");
+    assert.equal(obsScan.json.radarRoot, path.join(obsDir, ".ani-novel", "market-radar"));
+    assert.equal(obsScan.json.reportDir, path.join(obsDir, "00_市场雷达"));
+
+    // 2) Uninitialized plain project root -> <project>/market-radar/
+    const plainDir = path.join(tmp, "my-writing-project");
+    await mkdir(plainDir, { recursive: true });
+    const plainScan = runCli(["market-scan", plainDir, "--from-file", importPath]);
+    assert.equal(plainScan.status, 0);
+    assert.equal(plainScan.json.mode, "project");
+    assert.equal(plainScan.json.radarRoot, path.join(plainDir, "market-radar"));
+
+    // 3) Explicit --in-place -> standalone directly in dir
+    const inPlaceDir = path.join(tmp, "custom-dir");
+    const inPlaceScan = runCli(["market-scan", inPlaceDir, "--from-file", importPath, "--in-place"]);
+    assert.equal(inPlaceScan.status, 0);
+    assert.equal(inPlaceScan.json.mode, "standalone");
+    assert.equal(inPlaceScan.json.radarRoot, inPlaceDir);
+  });
+});
+
+test("15. market-status tracks summaryCurrent staleness, diffFromPrevious, HTML stale banner, and balanced preset", async () => {
+  await withTempDir(async (tmp) => {
+    const projDir = path.join(tmp, "demo-project");
+    await mkdir(projDir, { recursive: true });
+
+    // Generate 15 items across 2 sources (30 total)
+    const batch1 = [];
+    for (let i = 1; i <= 15; i += 1) {
+      batch1.push({ id: `f-${i}`, sourceId: "fanqie-new", platform: "fanqie", rank: i, title: `番茄作品${i}`, author: `作者F${i}`, sourceUrl: `https://fanqienovel.com/page/${i}` });
+      batch1.push({ id: `q-${i}`, sourceId: "qidian-new", platform: "qidian", rank: i, title: `起点作品${i}`, author: `作者Q${i}`, category: "奇幻", sourceUrl: `https://m.qidian.com/book/${i}` });
+    }
+    const f1 = path.join(tmp, "b1.json");
+    await writeFile(f1, JSON.stringify({ capturedAt: "2026-12-20T01:00:00.000Z", items: batch1 }), "utf8");
+
+    const scan1 = runCli(["market-scan", projDir, "--from-file", f1, "--html"]);
+    assert.equal(scan1.status, 0);
+    assert.equal(scan1.json.diffFromPrevious, null);
+
+    // Balanced preset: multi-source caps at 10 per source (20 total); single-source keeps all 15 (<=30)
+    const ctxBalancedMulti = runCli(["market-context", projDir, "--preset", "balanced"]);
+    assert.equal(ctxBalancedMulti.status, 0);
+    assert.equal(ctxBalancedMulti.json.preset, "balanced");
+    assert.equal(ctxBalancedMulti.json.selectedCount, 20);
+
+    const ctxBalancedSingle = runCli(["market-context", projDir, "--preset", "balanced", "--sources", "qidian-new"]);
+    assert.equal(ctxBalancedSingle.status, 0);
+    assert.equal(ctxBalancedSingle.json.selectedCount, 15);
+
+    const ctxFull = runCli(["market-context", projDir]);
+    assert.equal(ctxFull.status, 0);
+    assert.equal(ctxFull.json.selectedCount, 30);
+
+    // Save grounded summary -> market-status reports summaryCurrent: true
+    const sumPath = path.join(tmp, "sum.json");
+    await writeFile(sumPath, JSON.stringify({
+      overview: "公开快照呈现番茄与起点多题材并存，仅作灵感参考，不是成功保证。",
+      genres: [
+        { name: "奇幻成长", observation: "起点新书榜出现多部奇幻标签作品。", evidence: ["奇幻", "起点作品1"] },
+        { name: "高频爽点", observation: "番茄新书榜前排作品节奏明快。", evidence: ["番茄作品1"] },
+      ],
+      feelCards: [
+        { id: "growth", label: "成长破局", prompt: "我想写主角靠独特专业能力逐步突破困境的原创长篇故事。", reason: "来自公开快照中的奇幻成长信号。" },
+        { id: "pace", label: "快节奏反杀", prompt: "我想写前三章即刻兑现首次反击并持续升级的原创网文。", reason: "来自公开快照中的番茄新书信号。" },
+        { id: "rule", label: "规则智斗", prompt: "我想写主角拆解异常规则并借势翻盘的原创长篇故事。", reason: "来自公开快照中的悬念对抗信号。" },
+        { id: "guild", label: "势力经营", prompt: "我想写主角从小资源起步逐步建立势力的原创长篇故事。", reason: "来自公开快照中的经营成长信号。" },
+      ],
+    }), "utf8");
+    assert.equal(runCli(["market-save-summary", projDir, "--input", sumPath, "--html"]).status, 0);
+
+    const st1 = runCli(["market-status", projDir]);
+    assert.equal(st1.status, 0);
+    assert.equal(st1.json.summaryCurrent, true);
+    assert.equal(st1.json.historyCount, 1);
+
+    // Refresh rankings with 2 new entries & 2 dropped entries -> summaryCurrent flips to false + diffFromPrevious + HTML stale banner
+    const batch2 = [
+      ...batch1.filter((x) => x.id !== "f-15" && x.id !== "q-15"),
+      { id: "f-new", sourceId: "fanqie-new", platform: "fanqie", rank: 15, title: "新上榜番茄书", author: "新人A", sourceUrl: "https://fanqienovel.com/page/999" },
+      { id: "q-new", sourceId: "qidian-new", platform: "qidian", rank: 15, title: "新上榜起点书", author: "新人B", category: "科幻", sourceUrl: "https://m.qidian.com/book/999" },
+    ];
+    const f2 = path.join(tmp, "b2.json");
+    await writeFile(f2, JSON.stringify({ capturedAt: "2026-12-20T02:00:00.000Z", items: batch2 }), "utf8");
+    const scan2 = runCli(["market-scan", projDir, "--from-file", f2, "--html"]);
+    assert.equal(scan2.status, 0);
+    assert.equal(scan2.json.summaryCurrent, false);
+    assert.equal(scan2.json.diffFromPrevious.totalAdded, 2);
+    assert.equal(scan2.json.diffFromPrevious.totalRemoved, 2);
+    assert.ok(scan2.json.diffFromPrevious.newEntries.some((e) => e.title === "新上榜番茄书"));
+
+    const st2 = runCli(["market-status", projDir]);
+    assert.equal(st2.status, 0);
+    assert.equal(st2.json.summaryCurrent, false);
+    assert.equal(st2.json.historyCount, 2);
+
+    const staleHtml = await readFile(scan2.json.reports.html, "utf8");
+    assert.ok(staleHtml.includes("staleSummaryBanner"));
+    assert.ok(staleHtml.includes("榜单已更新，当前分析基于旧快照"));
+    assert.ok(staleHtml.includes("复制重新扫榜指令"));
+
+    const snapMd = await readFile(scan2.json.reports.snapshotMd, "utf8");
+    assert.ok(snapMd.includes("新上榜 2 本，下榜 2 本"));
+  });
+});
+
+test("16. market-quickstart selects genre/feelCard seeds, records author preferences, and keeps Obsidian status clean", async () => {
+  await withTempDir(async (tmp) => {
+    const vaultDir = path.join(tmp, "obsidian-quickstart");
+    assert.equal(runCli(["init", vaultDir, "--title", "雷达开书测试", "--layout", "obsidian"]).status, 0);
+    const importPath = path.join(tmp, "rankings.json");
+    await writeFile(importPath, JSON.stringify({
+      items: [
+        { id: "qs-1", sourceId: "fanqie-new", platform: "fanqie", rank: 1, title: "废城商栈", author: "青风", heatLabel: "在读：10万", sourceUrl: "https://fanqienovel.com/page/801" },
+        { id: "qs-2", sourceId: "qidian-new", platform: "qidian", rank: 1, title: "诡律调查员", author: "白石", category: "悬疑", sourceUrl: "https://m.qidian.com/book/802" },
+      ],
+    }), "utf8");
+    assert.equal(runCli(["market-scan", vaultDir, "--from-file", importPath]).status, 0);
+
+    const sumPath = path.join(tmp, "qs-summary.json");
+    await writeFile(sumPath, JSON.stringify({
+      overview: "公开快照可见经营与规则悬疑两类信号，仅作灵感参考，不是成功保证。",
+      genres: [
+        { name: "废城经营", observation: "标题出现经营与商栈元素。", evidence: ["废城商栈"] },
+        { name: "规则悬疑", observation: "分类与书名出现规则调查悬疑元素。", evidence: ["悬疑", "诡律调查员"] },
+      ],
+      feelCards: [
+        { id: "biz", label: "商栈经营", prompt: "我想写主角在危机四伏的边城通过经营商栈步步做大的原创长篇。", reason: "来自公开快照的经营信号。" },
+        { id: "rule", label: "规则破局", prompt: "我想写主角通过试错与推理拆解异常规则并存活变强的原创长篇。", reason: "来自公开快照的悬疑规则信号。" },
+        { id: "power", label: "低开高走", prompt: "我想写小人物靠信息差与实干在高压环境中翻盘的原创长篇。", reason: "来自公开快照的成长信号。" },
+        { id: "rival", label: "强强对抗", prompt: "我想写主角与强硬对手围绕资源和真相博弈的原创长篇。", reason: "来自公开快照的冲突信号。" },
+      ],
+    }), "utf8");
+    assert.equal(runCli(["market-save-summary", vaultDir, "--input", sumPath]).status, 0);
+
+    // Pick by 1-based index (guided mode + record-pref)
+    const pick1 = runCli(["market-quickstart", vaultDir, "--pick", "1", "--mode", "guided", "--record-pref"]);
+    assert.equal(pick1.status, 0);
+    assert.equal(pick1.json.picked.label, "废城经营");
+    assert.match(pick1.json.picked.prompt, /三个差异明显的原创故事种子/);
+    assert.match(pick1.json.picked.prompt, /不要模仿或复制/);
+    assert.equal(pick1.json.preference.totalSignals, 1);
+
+    // Pick by feel card id (autonomous_opening mode + record-pref)
+    const pick2 = runCli(["market-quickstart", vaultDir, "--pick", "rule", "--mode", "autonomous_opening", "--record-pref"]);
+    assert.equal(pick2.status, 0);
+    assert.equal(pick2.json.picked.id, "feel:rule");
+    assert.match(pick2.json.picked.prompt, /全自动开书授权/);
+    assert.equal(pick2.json.preference.totalSignals, 2);
+
+    // Verify author-preferences.yaml written under .ani-novel/ AND status remains clean
+    const prefYaml = parseYaml(await readFile(path.join(vaultDir, ".ani-novel", "author-preferences.yaml"), "utf8"));
+    assert.equal(prefYaml.signals.length, 2);
+    assert.equal(prefYaml.signals[0].value, "废城经营");
+    assert.equal(prefYaml.signals[1].value, "规则破局");
+
+    const st = runCli(["status", vaultDir]);
+    assert.equal(st.status, 0);
+    assert.deepEqual(st.json.untracked, []);
+  });
+});
+
+test("17. runTransactionalWrites rolls back modified and newly created files on failure", async () => {
+  await withTempDir(async (tmp) => {
+    const fileA = path.join(tmp, "a.txt");
+    const fileB = path.join(tmp, "b.txt");
+    await writeFile(fileA, "old", "utf8");
+
+    await assert.rejects(() => runTransactionalWrites([
+      { filePath: fileA, content: "new" },
+      { filePath: fileB, content: "created" },
+      { filePath: path.join(fileA, "child.txt"), content: "boom" },
+    ]));
+
+    assert.equal(await readFile(fileA, "utf8"), "old");
+    await assert.rejects(() => readFile(fileB, "utf8"), { code: "ENOENT" });
+  });
+});
+
+test("18. advance-volume clears confirmedPlan and set-phase completed blocks commit-chapter with NOVEL_COMPLETED", async () => {
+  await withTempDir(async (tmp) => {
+    const novelDir = path.join(tmp, "std-novel");
+    assert.equal(runCli(["init", novelDir, "--title", "多卷测试", "--layout", "standard"]).status, 0);
+    await writeFile(path.join(novelDir, "book/blueprint.md"), "# 蓝图\n\n一句话故事：多卷测试。\n", "utf8");
+    await writeFile(path.join(novelDir, "book/ledger.yaml"), stringifyYaml(VALID_LEDGER), "utf8");
+    await writeFile(path.join(novelDir, "book/tension-curve.yaml"), stringifyYaml(makeBookCurve()), "utf8");
+    await writeFile(path.join(novelDir, "book/characters/hero.md"), VALID_CHAR, "utf8");
+    await writeFile(path.join(novelDir, "volumes/volume-001.md"), makeVolumePlan([1, 2, 3]), "utf8");
+    await writeFile(path.join(novelDir, "volumes/volume-001-tension.yaml"), stringifyYaml(makeVolumeCurve([1, 2, 3])), "utf8");
+    assert.equal(runCli(["sync-hashes", novelDir, "--align-basis", "--confirm-plan"]).status, 0);
+
+    const adv = runCli(["advance-volume", novelDir]);
+    assert.equal(adv.status, 0);
+    assert.equal(adv.json.currentVolume, 2);
+    assert.equal(adv.json.planConfirmed, false);
+
+    const st = runCli(["status", novelDir]);
+    assert.equal(st.status, 0);
+    assert.equal(st.json.novel.currentVolume, 2);
+    assert.equal(st.json.novel.planConfirmed, false);
+
+    const draftPath = path.join(tmp, "draft.md");
+    const criticPath = path.join(tmp, "critic.json");
+    await writeFile(draftPath, "## 第1章 测试\n\n林辰推开旧仓门，把账册拍在桌上。\n", "utf8");
+    await writeFile(criticPath, JSON.stringify({ verdict: "accepted", continuityDelta: { changes: [] } }), "utf8");
+    const commitMissing = runCli(["commit-chapter", novelDir, "--chapter", "1", "--text", draftPath, "--critic", criticPath]);
+    assert.notEqual(commitMissing.status, 0);
+    assert.equal(commitMissing.json.code, "PRODUCTION_PLAN_INCOMPLETE");
+
+    const done = runCli(["set-phase", novelDir, "--phase", "completed"]);
+    assert.equal(done.status, 0);
+    assert.equal(done.json.phase, "completed");
+
+    const stDone = runCli(["status", novelDir]);
+    assert.equal(stDone.json.novel.phase, "completed");
+
+    const blocked = runCli(["commit-chapter", novelDir, "--chapter", "1", "--text", draftPath, "--critic", criticPath]);
+    assert.notEqual(blocked.status, 0);
+    assert.equal(blocked.json.code, "NOVEL_COMPLETED");
+
+    const badPhase = runCli(["set-phase", novelDir, "--phase", "archived"]);
+    assert.notEqual(badPhase.status, 0);
+    assert.equal(badPhase.json.code, "INVALID_PHASE");
+  });
+});
+
+test("19. split-reference rejects ReDoS-prone custom patterns and accepts safe patterns", async () => {
+  await withTempDir(async (tmp) => {
+    const src = path.join(tmp, "ref.txt");
+    const out = path.join(tmp, "out");
+    await writeFile(src, "第1回 开端\n正文一。\n第2回 推进\n正文二。\n第3回 转折\n正文三。\n", "utf8");
+
+    for (const unsafe of ["^第(?=\\d)", "^(第)\\1", "^(.+)+章"]) {
+      const res = runCli(["split-reference", src, "--out", out, "--pattern", unsafe]);
+      assert.notEqual(res.status, 0, `expected failure for ${unsafe}`);
+      assert.equal(res.json.code, "UNSAFE_CHAPTER_PATTERN", `unexpected code for ${unsafe}: ${res.json.code}`);
+    }
+
+    const ok = runCli(["split-reference", src, "--out", out, "--pattern", "^第[0-9]+回"]);
+    assert.equal(ok.status, 0);
+    assert.equal(ok.json.method, "headings");
+    assert.equal(ok.json.totalChapters, 3);
+  });
+});
+
+test("20. adaptation lifecycle strips evidence, blocks ADAPTATION_EVIDENCE_LEAK, and marks stale on authority edits", async () => {
+  await withTempDir(async (tmp) => {
+    const novelDir = path.join(tmp, "adapt-novel");
+    assert.equal(runCli(["init", novelDir, "--title", "迁移测试", "--layout", "standard"]).status, 0);
+    await writeFile(path.join(novelDir, "book/blueprint.md"), "# 蓝图\n\n一句话故事：旧仓反杀。\n", "utf8");
+    await writeFile(path.join(novelDir, "book/ledger.yaml"), stringifyYaml(VALID_LEDGER), "utf8");
+    await writeFile(path.join(novelDir, "book/tension-curve.yaml"), stringifyYaml(makeBookCurve()), "utf8");
+    await writeFile(path.join(novelDir, "book/characters/hero.md"), VALID_CHAR, "utf8");
+    assert.equal(runCli(["sync-hashes", novelDir, "--align-basis"]).status, 0);
+
+    const inputPath = path.join(tmp, "proposal.json");
+    await writeFile(inputPath, JSON.stringify({
+      referenceId: "ref-001",
+      selectedInsights: [
+        {
+          id: "ins-1",
+          title: "限时赌约加压",
+          mechanism: "用清晰倒计时迫使主角立刻采取有代价的行动。",
+          fitFor: "开篇前三章立住危机",
+          doNotCopy: "不要复制参考书的专名与赌局道具",
+          adaptationHint: "绑定旧仓三日违约金",
+          evidence: [{ chapterId: "chapter-0001", excerpt: "这是参考书原文摘录必须被剥离" }],
+        },
+      ],
+      summary: "把限时加压机制适配到旧仓结算危机中。",
+      constraints: {
+        planning: ["第 1–3 章每章推进倒计时"],
+        writing: ["明确写出剩余时间与失去筹码的代价"],
+        review: ["检查是否复制参考书专名或道具"],
+      },
+    }), "utf8");
+
+    const prop1 = runCli(["adapt-proposal", novelDir, "--input", inputPath]);
+    assert.equal(prop1.status, 0);
+    assert.equal(prop1.json.proposal.status, "proposed");
+    assert.equal("evidence" in prop1.json.proposal.selectedInsights[0], false, "evidence must be stripped");
+
+    const st1 = runCli(["status", novelDir]);
+    assert.equal(st1.status, 0);
+    assert.deepEqual(st1.json.untracked, []);
+
+    const appr1 = runCli(["approve-adaptation", novelDir, "--id", prop1.json.id, "--action", "approve"]);
+    assert.equal(appr1.status, 0);
+    assert.equal(appr1.json.status, "approved");
+
+    // Second proposal -> modify blueprint -> approve fails ADAPTATION_STALE & flips status to stale
+    const prop2 = runCli(["adapt-proposal", novelDir, "--input", inputPath]);
+    assert.equal(prop2.status, 0);
+    await writeFile(path.join(novelDir, "book/blueprint.md"), "# 蓝图\n\n一句话故事：修改后的旧仓反杀。\n", "utf8");
+    const staleRes = runCli(["approve-adaptation", novelDir, "--id", prop2.json.id, "--action", "approve"]);
+    assert.notEqual(staleRes.status, 0);
+    assert.equal(staleRes.json.code, "ADAPTATION_STALE");
+    const staleYaml = parseYaml(await readFile(path.join(novelDir, prop2.json.path), "utf8"));
+    assert.equal(staleYaml.status, "stale");
+
+    // Hand-written proposal leaking evidence fails validate
+    const leakPath = path.join(novelDir, "workspace/references/adaptations/leak.yaml");
+    await writeFile(leakPath, stringifyYaml({
+      schemaVersion: 1,
+      id: "leak",
+      status: "proposed",
+      scope: { fromChapter: 1, toChapter: 3 },
+      selectedInsights: [{ id: "bad", title: "泄漏测试", evidence: ["原文证据"] }],
+    }), "utf8");
+    const valRes = runCli(["validate", novelDir]);
+    assert.notEqual(valRes.status, 0);
+    assert.equal(valRes.json.code, "VALIDATION_FAILED");
+    assert.ok(valRes.json.details.errors.some((e) => e.includes("ADAPTATION_EVIDENCE_LEAK")));
+  });
+});
+
+test("21. assemble-context builds 9-layer writer/critic packages with preferences and approved adaptations", async () => {
+  await withTempDir(async (tmp) => {
+    const novelDir = path.join(tmp, "ctx-novel");
+    assert.equal(runCli(["init", novelDir, "--title", "上下文组装测试", "--layout", "standard"]).status, 0);
+    await writeFile(path.join(novelDir, "book/blueprint.md"), "# 蓝图\n\n一句话故事：旧仓智斗。\n", "utf8");
+    await writeFile(path.join(novelDir, "book/ledger.yaml"), stringifyYaml(VALID_LEDGER), "utf8");
+    await writeFile(path.join(novelDir, "book/tension-curve.yaml"), stringifyYaml(makeBookCurve()), "utf8");
+    await writeFile(path.join(novelDir, "book/characters/hero.md"), VALID_CHAR, "utf8");
+    await writeFile(path.join(novelDir, "volumes/volume-001.md"), makeVolumePlan([1, 2, 3]), "utf8");
+    await writeFile(path.join(novelDir, "volumes/volume-001-tension.yaml"), stringifyYaml(makeVolumeCurve([1, 2, 3])), "utf8");
+    await writeFile(path.join(novelDir, "chapters/chapter-001.md"), "## 第1章 入局\n\n林辰按住货单，当众拆穿了陈管事的涂改痕迹。\n", "utf8");
+    assert.equal(runCli(["sync-hashes", novelDir, "--align-basis", "--confirm-plan"]).status, 0);
+
+    // Record 2 preferences
+    assert.equal(runCli(["pref", novelDir, "--add", "--kind", "like", "--value", "偏好短句冲突节奏", "--scope", "novel"]).status, 0);
+    assert.equal(runCli(["pref", novelDir, "--add", "--kind", "dislike", "--value", "不喜欢大段说教", "--scope", "global"]).status, 0);
+    const prefList = runCli(["pref", novelDir, "--list"]);
+    assert.equal(prefList.status, 0);
+    assert.equal(prefList.json.signals.length, 2);
+
+    // Create & approve adaptation covering chapters 2-3
+    const propPath = path.join(tmp, "p.json");
+    await writeFile(propPath, JSON.stringify({
+      selectedInsights: [{ id: "ins-a", title: "双层信息差", mechanism: "双方各藏一张底牌", fitFor: "对峙章", doNotCopy: "勿抄原书信物", adaptationHint: "用复写底联替代" }],
+      summary: "增强第2–3章对峙张力",
+      constraints: {
+        planning: ["每章一次信息反转"],
+        writing: ["写作约束：保留复写联悬念"],
+        review: ["审查约束：核对知情边界"],
+      },
+    }), "utf8");
+    const prop = runCli(["adapt-proposal", novelDir, "--input", propPath, "--from", "2", "--to", "3"]);
+    assert.equal(prop.status, 0);
+    assert.equal(runCli(["approve-adaptation", novelDir, "--id", prop.json.id, "--action", "approve"]).status, 0);
+
+    const wCtx = runCli(["assemble-context", novelDir, "--chapter", "2", "--role", "writer", "--brief", "突出反杀节奏"]);
+    assert.equal(wCtx.status, 0);
+    assert.ok(wCtx.json.layers.chapterCard.includes("第 2 章"));
+    assert.deepEqual(wCtx.json.layers.tensionWindow.map((p) => p.chapter), [1, 2, 3]);
+    assert.ok(wCtx.json.layers.previousChapter.content.includes("林辰按住货单"));
+    assert.equal(wCtx.json.layers.brief, "突出反杀节奏");
+    assert.equal(wCtx.json.layers.recentPreferences.length, 2);
+    assert.deepEqual(wCtx.json.layers.activeAdaptations[0].constraints, ["写作约束：保留复写联悬念"]);
+    assert.equal(wCtx.json.layers.activeAdaptations[0].doNotCopy, undefined);
+
+    const cCtx = runCli(["assemble-context", novelDir, "--chapter", "2", "--role", "critic"]);
+    assert.equal(cCtx.status, 0);
+    assert.deepEqual(cCtx.json.layers.activeAdaptations[0].constraints, ["审查约束：核对知情边界"]);
+    assert.equal(cCtx.json.layers.activeAdaptations[0].doNotCopy[0].doNotCopy, "勿抄原书信物");
+  });
+});
+
+test("22. upgraded check-style flags emotion-telling, preachy endings, extra-cliches, filler dialogue tags & long paragraphs", async () => {
+  await withTempDir(async (tmp) => {
+    const badPath = path.join(tmp, "bad-style.md");
+    const longPara = "雨点落下来。".repeat(45); // 270 non-space chars
+    const badText = [
+      "## 第1章 测试",
+      "他感到一阵莫名的焦躁，内心泛起一阵波澜，专属雷词悄然出现。",
+      "“走。”他淡淡道。“留。”她冷冷道。“别吵。”他补充道。“坐下。”他解释道。",
+      longPara,
+      "那一刻他终于懂得，命运的齿轮已经开始转动。",
+    ].join("\n\n");
+    await writeFile(badPath, badText, "utf8");
+    const res = runCli(["check-style", badPath, "--extra-cliches", "专属雷词"]);
+    assert.equal(res.status, 0);
+    assert.equal(res.json.passed, false);
+    assert.equal(res.json.clicheCounts["感到一阵莫名的"], 1);
+    assert.equal(res.json.clicheCounts["一阵莫名的"], undefined, "longest-first mask avoids double counting");
+    assert.equal(res.json.clicheCounts["内心泛起一阵"], 1);
+    assert.equal(res.json.clicheCounts["专属雷词"], 1);
+    assert.ok(res.json.endingPreachyHits >= 1);
+    assert.ok(res.json.dialogueTagHits >= 4);
+    assert.equal(res.json.longParagraphCount, 1);
+    assert.ok(res.json.advisories.length >= 2);
+
+    const cleanPath = path.join(tmp, "clean-style.md");
+    await writeFile(cleanPath, "## 第1章 干净\n\n门栓落下。林辰把钥匙揣进内袋，转身踩上木梯。楼下传来账册合拢的声响。\n", "utf8");
+    const clean = runCli(["check-style", cleanPath]);
+    assert.equal(clean.status, 0);
+    assert.equal(clean.json.passed, true);
+    assert.equal(clean.json.advisories.length, 0);
+  });
+});
+
+test("23. Obsidian 00_作品总览.md dashboard preserves handwritten notes and market radar supports keyword/category/searchBox", async () => {
+  await withTempDir(async (tmp) => {
+    const vaultDir = path.join(tmp, "dash-vault");
+    assert.equal(runCli(["init", vaultDir, "--title", "仪表盘测试", "--layout", "obsidian"]).status, 0);
+    await writeFile(path.join(vaultDir, ".ani-novel/ledger.yaml"), stringifyYaml(VALID_LEDGER), "utf8");
+    assert.equal(runCli(["sync-hashes", vaultDir]).status, 0);
+
+    const s1 = runCli(["sync-obsidian", vaultDir]);
+    assert.equal(s1.status, 0);
+    assert.equal(s1.json.dashboardFile, "00_作品总览.md");
+    const dashPath = path.join(vaultDir, "00_作品总览.md");
+    const d1 = await readFile(dashPath, "utf8");
+    assert.ok(d1.includes("<!-- ani-sync:start -->"));
+    assert.ok(d1.includes("[[世界观]]"));
+
+    await writeFile(dashPath, `${d1}\n## 我的灵感便笺\n记得补齐第三卷大纲。\n`, "utf8");
+    assert.equal(runCli(["sync-obsidian", vaultDir]).status, 0);
+    const d2 = await readFile(dashPath, "utf8");
+    assert.ok(d2.includes("记得补齐第三卷大纲。"), "handwritten note on dashboard preserved");
+
+    const st = runCli(["status", vaultDir]);
+    assert.equal(st.status, 0);
+    assert.deepEqual(st.json.untracked, []);
+
+    // Market radar keyword / category / HTML searchBox
+    const imp = path.join(tmp, "mkt.json");
+    await writeFile(imp, JSON.stringify({
+      items: [
+        { id: "k1", sourceId: "qidian-new", platform: "qidian", rank: 1, title: "西幻领主日志", author: "甲", category: "奇幻", sourceUrl: "https://m.qidian.com/book/1" },
+        { id: "k2", sourceId: "qidian-new", platform: "qidian", rank: 2, title: "都市旧仓账本", author: "乙", category: "都市", sourceUrl: "https://m.qidian.com/book/2" },
+        { id: "k3", sourceId: "fanqie-new", platform: "fanqie", rank: 1, title: "西幻灾厄女仆", author: "丙", category: "轻小说", sourceUrl: "https://fanqienovel.com/page/3" },
+      ],
+    }), "utf8");
+    const scan = runCli(["market-scan", vaultDir, "--from-file", imp, "--html"]);
+    assert.equal(scan.status, 0);
+    const html = await readFile(scan.json.reports.html, "utf8");
+    assert.ok(html.includes('id="searchBox"'));
+
+    const byKw = runCli(["market-context", vaultDir, "--keyword", "西幻"]);
+    assert.equal(byKw.status, 0);
+    assert.equal(byKw.json.selectedCount, 2);
+
+    const byCat = runCli(["market-context", vaultDir, "--category", "都市"]);
+    assert.equal(byCat.status, 0);
+    assert.equal(byCat.json.selectedCount, 1);
+    assert.equal(byCat.json.items[0].id, "k2");
+  });
+});
+
+test("24. Multi-novel Obsidian vault keeps novels isolated at first level and hoists market radar exclusively to outermost vault root", async () => {
+  await withTempDir(async (tmp) => {
+    const vaultRoot = path.join(tmp, "MyObsidianVault");
+    await mkdir(path.join(vaultRoot, ".obsidian"), { recursive: true });
+
+    const bookA = path.join(vaultRoot, "旧仓账本");
+    const bookB = path.join(vaultRoot, "星海商途");
+    assert.equal(runCli(["init", bookA, "--title", "旧仓账本", "--layout", "obsidian"]).status, 0);
+    assert.equal(runCli(["init", bookB, "--title", "星海商途", "--layout", "obsidian"]).status, 0);
+    await writeFile(path.join(bookA, ".ani-novel/ledger.yaml"), stringifyYaml(VALID_LEDGER), "utf8");
+    assert.equal(runCli(["sync-hashes", bookA]).status, 0);
+
+    const imp = path.join(tmp, "vault-rankings.json");
+    await writeFile(imp, JSON.stringify({
+      items: [
+        { id: "v1", sourceId: "fanqie-new", platform: "fanqie", rank: 1, title: "废城商栈", author: "青风", sourceUrl: "https://fanqienovel.com/page/901" },
+        { id: "v2", sourceId: "qidian-new", platform: "qidian", rank: 1, title: "星海商路", author: "南舟", category: "科幻", sourceUrl: "https://m.qidian.com/book/902" },
+      ],
+    }), "utf8");
+
+    // Calling market-scan on first-level novel folder bookA automatically hoists to vaultRoot outermost folder!
+    const scanFromBook = runCli(["market-scan", bookA, "--from-file", imp, "--html"]);
+    assert.equal(scanFromBook.status, 0);
+    assert.equal(scanFromBook.json.mode, "obsidian-vault");
+    assert.equal(scanFromBook.json.radarRoot, path.join(vaultRoot, ".ani-novel", "market-radar"));
+    assert.equal(scanFromBook.json.reportDir, path.join(vaultRoot, "00_市场雷达"));
+
+    // Confirm bookA itself has NO market-radar files and status stays clean
+    await assert.rejects(() => readFile(path.join(bookA, "00_市场雷达", "最新榜单快照.md"), "utf8"), { code: "ENOENT" });
+    await assert.rejects(() => readFile(path.join(bookA, "04_资料与审查", "market-radar", "最新榜单快照.md"), "utf8"), { code: "ENOENT" });
+    assert.deepEqual(runCli(["status", bookA]).json.untracked, []);
+    assert.deepEqual(runCli(["status", bookB]).json.untracked, []);
+
+    // Save summary from vaultRoot, then quickstart from bookA -> reads shared vault summary & writes preference to bookA!
+    const sumFile = path.join(tmp, "vault-sum.json");
+    await writeFile(sumFile, JSON.stringify({
+      overview: "本次公开快照呈现经营与科幻商路两类信号，仅作灵感参考，不是成功保证。",
+      genres: [
+        { name: "废城经营", observation: "标题可见废城与商栈经营线索。", evidence: ["废城商栈"] },
+        { name: "星海科幻", observation: "分类与标题出现星海科幻商路题材。", evidence: ["科幻", "星海商路"] },
+      ],
+      feelCards: [
+        { id: "biz", label: "边城经营", prompt: "我想写主角在废城依靠商栈经营与信息差破局的原创长篇。", reason: "来自公开快照的经营信号。" },
+        { id: "sci", label: "星际商途", prompt: "我想写主角在星际航道靠贸易规则与布局崛起的原创科幻长篇。", reason: "来自公开快照的科幻信号。" },
+        { id: "rule", label: "规则博弈", prompt: "我想写主角拆解势力规则并反杀强敌的原创长篇故事。", reason: "来自公开快照的博弈信号。" },
+        { id: "rise", label: "底层逆袭", prompt: "我想写底层小人物抓住商机步步攀升的原创长篇故事。", reason: "来自公开快照的成长信号。" },
+      ],
+    }), "utf8");
+    assert.equal(runCli(["market-save-summary", vaultRoot, "--input", sumFile]).status, 0);
+
+    const qs = runCli(["market-quickstart", bookA, "--pick", "1", "--mode", "guided", "--record-pref"]);
+    assert.equal(qs.status, 0);
+    assert.equal(qs.json.picked.label, "废城经营");
+    assert.equal(qs.json.preference.preferencesPath, path.join(bookA, ".ani-novel", "author-preferences.yaml"));
+
+    // Dashboard inside bookA automatically detects and links outermost vault market radar notes
+    assert.equal(runCli(["sync-obsidian", bookA]).status, 0);
+    const dashA = await readFile(path.join(bookA, "00_作品总览.md"), "utf8");
+    assert.ok(dashA.includes("[[最新榜单快照]]"));
+    assert.ok(dashA.includes("[[最新题材分析]]"));
+
+    // Reusing existing custom folder name '市场雷达' if present at vault root
+    const vault2 = path.join(tmp, "VaultCustomName");
+    await mkdir(path.join(vault2, ".obsidian"), { recursive: true });
+    await mkdir(path.join(vault2, "市场雷达"), { recursive: true });
+    const customScan = runCli(["market-scan", vault2, "--from-file", imp]);
+    assert.equal(customScan.status, 0);
+    assert.equal(customScan.json.reportDir, path.join(vault2, "市场雷达"));
   });
 });

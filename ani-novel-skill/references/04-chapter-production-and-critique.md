@@ -16,7 +16,12 @@
 
 ## 二、九层权威上下文组装（写前必读）
 
-无论 Writer 还是独立 Critic，每一章都必须按以下顺序组装上下文，**不凭聊天记忆编造**（Obsidian 库中优先 Grep/Read 本章涉及的人物卡与伏笔）：
+无论 Writer 还是独立 Critic，每一章都必须按以下顺序组装上下文，**不凭聊天记忆编造**（完整模式推荐直接调用一键组装命令；Obsidian 库中亦可按需 Grep/Read 核对）：
+
+```bash
+node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role writer [--chapter N] [--brief "..."]
+node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role critic [--chapter N] [--out ./critic-ctx.json]
+```
 
 1. **本次唯一任务**：明确只创作第 `N` 章，只执行“当前章节卡/本章纲要”，其他章节不属于本次任务。
 2. **作者本次显式要求（`brief`，如有）**：若与预存章节卡的可变细节冲突，以 `brief` 为准；不得违背账本、世界硬规则或作者保护。
@@ -61,10 +66,10 @@
 - **完整模式前置预检**：
   ```bash
   node <skill_dir>/scripts/novel_cli.mjs check-overlap <prev-chapter-path> <draft-path>
-  node <skill_dir>/scripts/novel_cli.mjs check-style <draft-path>
+  node <skill_dir>/scripts/novel_cli.mjs check-style <draft-path> [--extra-cliches "词1,词2"]
   ```
   - `check-overlap` 归一化前缀重叠率 `>= 0.6` 时，**严禁 `accepted`**，强制判定 `repair` 或 `replan`。
-  - `check-style` 报告 AI 套话、“不是……而是……”句式与千字比喻密度（超过 3 处预警），供 Critic 结合语境判定是否需要局部润色修复（`repair`）。
+  - `check-style` 区分**硬红线 `warnings`**（高频 AI 套话含情绪告知短语、“不是……而是……”、千字比喻 > 3、结尾哲理拔高句，触发 `passed: false`）与**写作建议 `advisories`**（注水对话标签 ≥ 4 次、单段 > 250 字砖块段，不直接阻断 `passed`），供 Critic 结合语境判定是否需要局部润色修复（`repair`）。
 
 ### 2. 三态裁决与检查清单
 
@@ -106,7 +111,7 @@
 node <skill_dir>/scripts/novel_cli.mjs commit-chapter <novel-dir> --chapter <N> --title "<章节标题>" --text <draft-path> --critic <critic-json-path>
 ```
 
-命令一次完成：门禁校验 → 防复演守卫 → 写入正文（Obsidian 为 `02_正文/第NNN章_标题.md`，Standard 为 `chapters/chapter-NNN.md`）→ 合并 `ledger.yaml`（含人物/物品能力/时间线/伏笔）→ 创建新角色卡 → 校验实际张力并运行 5 类诊断 → **自动非破坏性同步 Obsidian `03_台账/{人物状态,时间线,伏笔}.md`** → 推进 `nextChapter`。
+命令在**单一事务（失败自动回滚）**内一次完成：门禁校验 → 防复演守卫 → 写入正文（Obsidian 为 `02_正文/第NNN章_标题.md`，Standard 为 `chapters/chapter-NNN.md`）→ 合并 `ledger.yaml`（含人物/物品能力/时间线/伏笔）→ 创建新角色卡 → 校验实际张力并运行 5 类诊断 → **自动非破坏性同步 Obsidian `03_台账/{人物状态,时间线,伏笔}.md` 与根目录 `00_作品总览.md`** → 推进 `nextChapter`。
 
 ### 对话交付格式（双模式统一）
 

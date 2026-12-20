@@ -82,15 +82,19 @@
 
 ### 1. 市场信号提炼（基于公开榜单元数据）
 
+> 完整两步式扫榜入项目（更新榜单 → 写入当前项目市场雷达目录 → 确认范围 → 独立只读分析与证据校验 → 选卡开书并记录偏好）见 [09-market-radar.md](./09-market-radar.md)（CLI 子命令：`market-scan`、`market-status`、`market-context`、`market-save-summary`、`market-quickstart`、`market-history`、`market-export-html`）。
+
 当作者提供或要求整理公开榜单（如番茄阅读榜/新书榜、起点新书榜/畅销榜、晋江月度榜/新晋作者榜的公开元数据——**严禁抓取作品正文**）时：
 
 - 只使用输入中出现的书名、作者、分类、热度标签、来源与排名，绝不补充快照外事实。
 - 输出结构（JSON 或对应 Markdown 区块）：
   - `overview`：2–4 句概括可见题材与阅读感觉信号，并**明确声明这不是成功保证**。
   - `genres`：2–4 项（上限 8 项）聚合观察，每项包含 `name`、`observation`、`evidence`（必须是输入中出现的书名或分类短语）。
-  - `feelCards`：**恰好 4 张**彼此差异明确的感觉卡，每张包含 `id`、`label`、`prompt`（给开书阶段的直接中文需求）、`reason`（为何来自本次公开快照）。
+  - `feelCards`：**恰好 4 张**（校验上限 8 张）彼此差异明确的感觉卡，每张包含 `id`、`label`、`prompt`（给开书阶段的直接中文需求）、`reason`（为何来自本次公开快照）。
 - 禁止给出具体榜单作品的续写、改写或模仿建议；禁止将任何卡片称为“最优”或“必火”。
-- 从题材观察或感觉卡开书时，必须带入原创声明：**只借鉴题材与阅读感觉信号，绝不模仿或复制榜单作品的专有名字、设定、情节组合或表达**。
+- 从题材观察或感觉卡开书时，必须带入原创声明：**只借鉴题材与阅读感觉信号，绝不模仿或复制榜单作品的专有名字、设定、情节组合或表达**，并支持两条入口：
+  - **快速开书（引导）**：输出 3 个差异明显的原创故事候选，等作者选择。
+  - **全自动前三章开书（`autonomous_opening`）**：内部择优建齐开书资产并完成第 1–3 章后停止、切回 `milestone`。
 
 ### 2. `autonomous_opening`（全自动前三章开书授权）
 
@@ -110,3 +114,8 @@
 - `scope`：`novel`（仅本作，默认）或 `global`（长期通用偏好）
 - `value`：简明偏好陈述（1–500 字），可选 `excerpt`（相关摘录）
 - **冲突优先级**：若作者当前明确要求与历史偏好冲突，**一律以当前请求为准**。
+- **CLI 管理命令**：
+  ```bash
+  node <skill_dir>/scripts/novel_cli.mjs pref <novel-dir> --add --kind like --value "偏好强智斗弱说教" --scope novel
+  node <skill_dir>/scripts/novel_cli.mjs pref <novel-dir> --list --limit 20 --scope all
+  ```

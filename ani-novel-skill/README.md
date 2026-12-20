@@ -10,7 +10,8 @@
 - **独立 Critic 验收与连续性防幻觉**：9 层上下文组装、防复演守卫、最多 2 次质量重写、账本自动合并人物状态/时间线/伏笔/物品与能力变化、5 类张力异常诊断。
 - **改稿与审查**：改稿先按节奏/人物/逻辑/文风举证诊断再修改；项目审查自动核验摘录剔除幻觉；TXT 导出自动剥离 Obsidian frontmatter。
 - **6 步分层长篇拆书 & 70 维结构雷达 & 反抄袭机制迁移**：剥离原文证据后再适配到目标作品限定章节。
-- **零外部依赖 CLI**：纯 Node.js 20+ ESM 脚本（13 个子命令），无终端时亦可纯 Markdown 闭环运行。
+- **热门题材雷达与两步式扫榜分析（对齐 `ani-book-agent`）**：说「更新榜单」即采集番茄小说 / 起点中文网 / 晋江文学城 6 张公开榜单元数据并**固定写入当前项目目录**（不写临时目录），展示各榜结果与较上次变动后等待确认范围；确认后以独立只读角色完成严格证据锚定分析、历史归档与交互 HTML 选书面板，支持 `market-quickstart --record-pref` 直接衔接引导开书与全自动前三章开书。
+- **零外部依赖 CLI**：纯 Node.js 20+ ESM 模块化脚本（27 个子命令，含事务回滚、9 层上下文一键组装、偏好记录、跨卷/完结与全书统计），无终端时亦可纯 Markdown 闭环运行。
 
 ## 目录结构
 
@@ -26,36 +27,51 @@ ani-novel-skill/
 │  ├─ 05-project-review-and-export.md           # 改稿协议、证据驱动审查与纯净 TXT 导出
 │  ├─ 06-deconstruction-and-adaptation.md       # 分层拆书、70 维结构雷达与反抄袭机制迁移
 │  ├─ 07-file-contracts-and-schemas.md          # Obsidian & Standard 双布局完整模板
-│  └─ 08-obsidian-vault.md                      # Obsidian 知识库规范、双链约定与防覆盖同步
+│  ├─ 08-obsidian-vault.md                      # Obsidian 知识库规范、双链约定与防覆盖同步
+│  └─ 09-market-radar.md                        # 热门题材雷达、扫榜分析与 HTML 选书工作流
 ├─ scripts/
-│  ├─ novel_cli.mjs                             # 零依赖 Node.js ESM CLI（13 个子命令）
-│  └─ lib/simple-yaml.mjs                       # 零依赖 YAML 解析/序列化器
+│  ├─ novel_cli.mjs                             # 零依赖 Node.js ESM CLI 精简入口（27 个子命令）
+│  └─ lib/
+│     ├─ common.mjs                             # 共享工具、frontmatter 与单一 CliError
+│     ├─ simple-yaml.mjs                        # 零依赖 YAML 解析/序列化器
+│     ├─ novel-store.mjs                        # 双布局、事务回滚、上下文组装、偏好、统计与总览仪表盘
+│     ├─ prose-style.mjs                        # 防复演与增强去 AI 味诊断
+│     ├─ tension.mjs                            # 张力曲线校验、锁定节点与 5 类异常诊断
+│     ├─ deconstruction.mjs                     # ReDoS 安全切分、70 维雷达与反抄袭迁移生命周期
+│     └─ market-radar.mjs                       # 零依赖扫榜解析、跨期对比、关键词筛选与 HTML 渲染
 └─ tests/
    └─ novel_cli.test.mjs                        # 基于 node:test 的完整自动化测试
 ```
 
-## Obsidian 库目录示例（默认布局）
+## Obsidian 多书库目录示例（默认布局）
+
+第一层为相互独立的各本小说文件夹，只有市场雷达位于最外层全库共享：
 
 ```text
-<你的 Obsidian 小说库>/
-├─ 00_设定/
-│  ├─ 世界观.md
-│  └─ 人物/
-│     └─ 林辰.md                  # frontmatter: id, tags: [人物], 别名, 阵营, 状态 + [[双链]]
-├─ 01_大纲/
-│  ├─ 总纲.md
-│  └─ 第1卷.md
-├─ 02_正文/
-│  └─ 第001章_雨夜旧仓.md
-├─ 03_台账/
-│  ├─ 人物状态.md                 # 自动同步 <!-- ani-sync --> 区块，保留你的手写笔记
-│  ├─ 时间线.md
-│  └─ 伏笔.md
-├─ 04_资料与审查/
-│  ├─ reviews/                    # 项目审查报告（Markdown，可直接在 Obsidian 查阅）
-│  ├─ deconstruction/             # 拆书报告与 70 维雷达
-│  └─ exports/                    # 纯净 TXT 导出
-└─ .ani-novel/                    # 隐藏目录：novel-state.yaml、ledger.yaml、张力曲线 YAML
+<你的 Obsidian 小说库>/                  # 最外层（含 .obsidian/）
+├─ 00_市场雷达/                          # 全库唯一共享扫榜报告与交互 HTML（不放进单书目录）
+│  ├─ 最新榜单快照.md
+│  ├─ 最新题材分析.md
+│  └─ 热门题材雷达.html
+├─ .ani-novel/market-radar/              # 隐藏目录：榜单快照、历史归档与题材分析 YAML
+├─ 《旧仓账本》/                         # 第一层：单本小说独立文件夹
+│  ├─ 00_作品总览.md                     # 自动同步仪表盘（进度/字数/双链/伏笔/张力）
+│  ├─ 00_设定/
+│  │  ├─ 世界观.md
+│  │  └─ 人物/林辰.md                    # frontmatter: id, tags: [人物], 别名, 阵营, 状态
+│  ├─ 01_大纲/
+│  │  ├─ 总纲.md
+│  │  └─ 第1卷.md
+│  ├─ 02_正文/
+│  │  └─ 第001章_雨夜旧仓.md
+│  ├─ 03_台账/
+│  │  ├─ 人物状态.md                     # 自动同步 <!-- ani-sync --> 区块，保留手写笔记
+│  │  ├─ 时间线.md
+│  │  └─ 伏笔.md
+│  ├─ 04_资料与审查/{reviews/, deconstruction/, exports/}
+│  └─ .ani-novel/                        # 单书状态、账本、张力曲线、偏好与迁移提案
+└─ 《第二本书》/                         # 第一层：另一本完全独立的小说文件夹
+   └─ ...
 ```
 
 ## 运行测试
@@ -78,22 +94,40 @@ node scripts/novel_cli.mjs status ./my-obsidian-book
 node scripts/novel_cli.mjs validate ./my-obsidian-book
 node scripts/novel_cli.mjs sync-hashes ./my-obsidian-book --align-basis --confirm-plan
 
-# 写前/验收前防复演与去 AI 味检查
+# 写前/验收前 9 层上下文组装、防复演与去 AI 味检查
+node scripts/novel_cli.mjs assemble-context ./my-obsidian-book --role writer
 node scripts/novel_cli.mjs check-overlap ./prev.md ./draft.md
-node scripts/novel_cli.mjs check-style ./draft.md
+node scripts/novel_cli.mjs check-style ./draft.md [--extra-cliches "词1,词2"]
 
-# 原子提交章节（自动合并台账并同步 03_台账/*.md）
+# 原子提交章节（事务回滚保护，同步 03_台账/*.md 与 00_作品总览.md）
 node scripts/novel_cli.mjs commit-chapter ./my-obsidian-book --chapter 1 --title "雨夜旧仓" --text ./draft.md --critic ./critic.json
 
-# 手动刷新 Obsidian 03_台账/*.md（不覆盖手写笔记）
+# 跨卷推进、完结归档、偏好记录与全书统计
+node scripts/novel_cli.mjs advance-volume ./my-obsidian-book
+node scripts/novel_cli.mjs set-phase ./my-obsidian-book --phase completed
+node scripts/novel_cli.mjs pref ./my-obsidian-book --add --kind like --value "强智斗弱说教"
+node scripts/novel_cli.mjs stats ./my-obsidian-book
+
+# 手动刷新 Obsidian 03_台账/*.md 与 00_作品总览.md（不覆盖手写笔记）
 node scripts/novel_cli.mjs sync-obsidian ./my-obsidian-book
 
-# 独立张力诊断、证据核验、拆书切分、雷达计分与纯净导出
+# 独立张力诊断、证据核验、拆书切分、雷达计分、反抄袭迁移与纯净导出
 node scripts/novel_cli.mjs diagnose-tension ./actual.yaml --target ./volume-tension.yaml
 node scripts/novel_cli.mjs verify-evidence ./my-obsidian-book --input ./findings.json
 node scripts/novel_cli.mjs split-reference ./ref.txt --out ./ref-out --preset standard
 node scripts/novel_cli.mjs radar-score ./observations.json --out ./ref-out/radar.yaml
+node scripts/novel_cli.mjs adapt-proposal ./my-obsidian-book --input ./proposal.json
+node scripts/novel_cli.mjs approve-adaptation ./my-obsidian-book --id <id> --action approve
 node scripts/novel_cli.mjs export-txt ./my-obsidian-book
+
+# 热门题材雷达与两步式扫榜分析（固定写入当前项目市场雷达目录）
+node scripts/novel_cli.mjs market-scan ./my-obsidian-book --html
+node scripts/novel_cli.mjs market-status ./my-obsidian-book
+node scripts/novel_cli.mjs market-context ./my-obsidian-book --preset balanced
+node scripts/novel_cli.mjs market-save-summary ./my-obsidian-book --input ./summary.json --html
+node scripts/novel_cli.mjs market-quickstart ./my-obsidian-book --pick 1 --mode guided --record-pref
+node scripts/novel_cli.mjs market-history ./my-obsidian-book
+node scripts/novel_cli.mjs market-export-html ./my-obsidian-book
 ```
 
 ## 来源与许可

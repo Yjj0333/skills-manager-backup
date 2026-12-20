@@ -11,41 +11,54 @@
    - **绝不批量删除用户已有笔记**。
    - 机器同步台账严格限制在 `<!-- ani-sync:start -->` 与 `<!-- ani-sync:end -->` 标记块内，块外所有用户手写心得、灵感、引用与双链永久原样保留。
 
-## 二、推荐目录结构（`layout: obsidian`）
+## 二、推荐目录结构（`layout: obsidian` · 多书库与单书结构）
 
-当用户从零在 Obsidian 中开新书，或运行 `novel_cli.mjs init <dir> --layout obsidian` 时，使用以下结构：
+Obsidian 创作库默认采用**「最外层共享扫榜 + 第一层各小说文件夹相互独立」**的多书库结构：
 
 ```text
-<novel-vault-root>/
-├─ 00_设定/
-│  ├─ 世界观.md                          # 世界规则、限制与代价、核心变量
-│  └─ 人物/
-│     └─ <角色名>.md                     # 一人一卡，直接支持 [[角色名]] 双链
-├─ 01_大纲/
-│  ├─ 总纲.md                            # 蓝图 13 要素 + 一句话故事 + 主线三幕 + 结局方向
-│  └─ 第1卷.md                           # 分卷大纲 + ## 第 N 章 章节卡（短篇可省略）
-├─ 02_正文/
-│  └─ 第001章_标题.md                    # 纯净正文（含可选轻量 frontmatter + ## 第1章 标题）
-├─ 03_台账/
-│  ├─ 人物状态.md                        # 当前目标/状态/知情/关系/物品与能力（含 [[双链]]）
-│  ├─ 时间线.md                          # 按章节推进的事件与时间/地点记录（含 [[双链]]）
-│  └─ 伏笔.md                            # 开放/推进中/已回收伏笔表（含 [[双链]]）
-├─ 04_资料与审查/
-│  ├─ reviews/                           # 项目审查报告 Markdown（可直接在 Obsidian 阅读）
-│  ├─ deconstruction/                    # 拆书报告与 70 维雷达
-│  └─ exports/                           # 纯净 TXT 导出（已剥离 frontmatter）
-└─ .ani-novel/                           # 隐藏状态目录（不污染 Obsidian 图谱与侧边栏）
-   ├─ novel-state.yaml                   # 进度、layout: obsidian、文件哈希、确认状态
-   ├─ ledger.yaml                        # 连续性机器事实源（自动同步渲染到 03_台账/*.md）
-   ├─ tension-curve.yaml                 # 全书目标张力曲线
-   ├─ volume-001-tension.yaml            # 分卷目标张力曲线
-   ├─ volume-001-tension-actual.yaml     # 实际张力观察与 5 类诊断
-   ├─ ideas.md                           # 灵感便笺
-   ├─ author-preferences.yaml            # 作者偏好信号
-   └─ adaptations/                       # 已批准/待审批机制迁移提案
+<obsidian-vault-root>/                   # Obsidian 库最外层（含 .obsidian/）
+├─ .obsidian/
+├─ 00_市场雷达/                          # 全库唯一共享扫榜目录（仅在最外层，绝不放进单书目录！）
+│  ├─ 最新榜单快照.md                    # 防覆盖同步块，全库 [[双链]] 可直达
+│  ├─ 最新题材分析.md                    # 题材信号 + 4 张阅读感觉卡 + 开书指令
+│  └─ 热门题材雷达.html                  # 可交互搜索/逐本勾选面板
+├─ .ani-novel/
+│  └─ market-radar/                      # 隐藏目录：latest.yaml、genre-summary.yaml、history/
+├─ 《小说A》/                            # 第一层：单本小说独立目录（init "<vault>/《小说A》" --layout obsidian）
+│  ├─ 00_作品总览.md                     # 自动同步仪表盘（进度/字数/导航/双链/伏笔/张力异常，保留手写笔记）
+│  ├─ 00_设定/
+│  │  ├─ 世界观.md                       # 世界规则、限制与代价、核心变量
+│  │  └─ 人物/
+│  │     └─ <角色名>.md                  # 一人一卡，直接支持 [[角色名]] 双链
+│  ├─ 01_大纲/
+│  │  ├─ 总纲.md                         # 蓝图 13 要素 + 一句话故事 + 主线三幕 + 结局方向
+│  │  └─ 第1卷.md                        # 分卷大纲 + ## 第 N 章 章节卡（短篇可省略）
+│  ├─ 02_正文/
+│  │  └─ 第001章_标题.md                 # 纯净正文（含可选轻量 frontmatter + ## 第1章 标题）
+│  ├─ 03_台账/
+│  │  ├─ 人物状态.md                     # 当前目标/状态/知情/关系/物品与能力（含 [[双链]]）
+│  │  ├─ 时间线.md                       # 按章节推进的事件与时间/地点记录（含 [[双链]]）
+│  │  └─ 伏笔.md                         # 开放/推进中/已回收伏笔表（含 [[双链]]）
+│  ├─ 04_资料与审查/
+│  │  ├─ reviews/                        # 本书项目审查报告 Markdown
+│  │  ├─ deconstruction/                 # 本书参考拆书报告与 70 维雷达
+│  │  └─ exports/                        # 本书纯净 TXT 导出（已剥离 frontmatter）
+│  └─ .ani-novel/                        # 本书隐藏状态目录（不污染 Obsidian 图谱与侧边栏）
+│     ├─ novel-state.yaml                # 进度、layout: obsidian、文件哈希、确认状态
+│     ├─ ledger.yaml                     # 连续性机器事实源（自动同步渲染到 03_台账/*.md）
+│     ├─ tension-curve.yaml              # 全书目标张力曲线
+│     ├─ volume-001-tension.yaml         # 分卷目标张力曲线
+│     ├─ volume-001-tension-actual.yaml  # 实际张力观察与 5 类诊断
+│     ├─ ideas.md                        # 本书灵感便笺
+│     ├─ author-preferences.yaml         # 本书作者偏好信号（pref / market-quickstart --record-pref）
+│     └─ adaptations/                    # 本书机制迁移提案
+└─ 《小说B》/                            # 第一层：另一本完全独立的小说文件夹（互不干扰）
+   └─ ...
 ```
 
-> 说明：Obsidian 默认隐藏以 `.` 开头的目录（`.ani-novel/`），因此你的关系图谱（Graph View）和左侧文件树中只会看到干净的 `00_设定`、`01_大纲`、`02_正文`、`03_台账`、`04_资料与审查`。
+> 说明：
+> 1. Obsidian 默认隐藏以 `.` 开头的目录（`.ani-novel/`），因此最外层只会看到干净的 `00_市场雷达/` 和第一层各本独立小说文件夹；即使在某本小说子目录下调用 `market-scan` 等市场命令，CLI 也会自动检测到父级 `.obsidian/` 并将扫榜数据**上浮归位到最外层库根目录**（同时若库根目录已有 `市场雷达/` 或 `market-radar/` 目录则优先沿用已有名称）。
+> 2. 开新书时，在库根第一层新建独立书名文件夹执行 `init "<vault>/《新书名》" --title "新书名" --layout obsidian`；单书的 `00_作品总览.md` 会自动通过 `[[最新榜单快照]]` / `[[最新题材分析]]` 关联到最外层市场雷达。
 
 ## 三、YAML Frontmatter 与 `[[双链]]` 约定
 
@@ -100,9 +113,10 @@ aliases: [阿辰]
 
 为了让机器权威（`.ani-novel/ledger.yaml`）与 Obsidian 人类台账（`03_台账/{人物状态.md, 时间线.md, 伏笔.md}`）始终保持一致，同时**绝对不丢失你在 Obsidian 手写的笔记**：
 
-- CLI 在 `commit-chapter` 后自动调用（也可随时手动运行）：
+- CLI 在 `commit-chapter` 后自动调用（也可随时手动运行；同时维护 `00_作品总览.md` 与 `03_台账/*.md`）：
   ```bash
   node <skill_dir>/scripts/novel_cli.mjs sync-obsidian <vault-novel-dir>
+  node <skill_dir>/scripts/novel_cli.mjs stats <vault-novel-dir>
   ```
 - **写入规则**：
   - 若目标台账文件尚不存在 → 创建带标准 frontmatter 和 `<!-- ani-sync:start --> ... <!-- ani-sync:end -->` 区块的笔记。

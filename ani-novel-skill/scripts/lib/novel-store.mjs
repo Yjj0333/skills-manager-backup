@@ -1,0 +1,897 @@
+// Dual-layout store, transactional multi-file writer, volume/phase transitions,
+// author preferences, 9-layer context assembly, book stats & Obsidian dashboard.
+
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, readdir, stat, unlink } from "node:fs/promises";
+import path from "node:path";
+import {
+  CliError,
+  atomicWrite,
+  contentHash,
+  pad3,
+  parseFrontmatter,
+  readOptional,
+  sanitizeFileSegment,
+  stripFrontmatter,
+} from "./common.mjs";
+import { parseYaml, stringifyYaml } from "./simple-yaml.mjs";
+import { diagnoseTension } from "./tension.mjs";
+
+export const LEDGER_KEYS = new Set(["version", "decisions", "characters", "worldRules", "openThreads", "timeline", "continuity"]);
+export const THREAD_KINDS = new Set(["promise", "mystery", "conflict"]);
+export const THREAD_STATUSES = new Set(["open", "advanced", "resolved"]);
+export const MISSING_APPEARANCE = /^(?:暂无|未知|待补充|待确认|待作者确认|未设定)$/;
+export const KEBAB_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const SYNC_START = "<!-- ani-sync:start -->";
+export const SYNC_END = "<!-- ani-sync:end -->";
+export const DASHBOARD_REL = "00_作品总览.md";
+
+export function getLayout(name = "standard") {
+  if (name === "obsidian") {
+    return {
+      name: "obsidian",
+      stateRel: ".ani-novel/novel-state.yaml",
+      blueprintRel: "01_大纲/总纲.md",
+      worldRel: "00_设定/世界观.md",
+      ledgerRel: ".ani-novel/ledger.yaml",
+      bookCurveRel: ".ani-novel/tension-curve.yaml",
+      charactersDir: "00_设定/人物",
+      volumePlanRel: (v) => `01_大纲/第${v}卷.md`,
+      volumeCurveRel: (v) => `.ani-novel/volume-${pad3(v)}-tension.yaml`,
+      actualCurveRel: (v) => `.ani-novel/volume-${pad3(v)}-tension-actual.yaml`,
+      chaptersDir: "02_正文",
+      chapterRel: (n, title) => title ? `02_正文/第${pad3(n)}章_${sanitizeFileSegment(title, `第${n}章`)}.md` : `02_正文/第${pad3(n)}章.md`,
+      findChapterRel: (diskFiles, n) => {
+        const padded = pad3(n);
+        return diskFiles.find((p) => {
+          if (!p.startsWith("02_正文/") || !p.endsWith(".md")) return false;
+          const base = path.basename(p, ".md");
+          const m = base.match(/^第0*(\d+)章(?:_|$)/);
+          return m && Number(m[1]) === n;
+        }) ?? diskFiles.find((p) => p === `02_正文/第${padded}章.md`);
+      },
+      ideasRel: ".ani-novel/ideas.md",
+      adaptationsDir: ".ani-novel/adaptations",
+      exportsDir: "04_资料与审查/exports",
+      reviewsDir: "04_资料与审查/reviews",
+      marketRadarDir: ".ani-novel/market-radar",
+      marketReportsDir: "00_市场雷达",
+      preferencesRel: ".ani-novel/author-preferences.yaml",
+      ledgerMd: {
+        characters: "03_台账/人物状态.md",
+        timeline: "03_台账/时间线.md",
+        threads: "03_台账/伏笔.md",
+      },
+      scanRoots: ["00_设定", "01_大纲", "02_正文", "03_台账", "04_资料与审查", ".ani-novel"],
+      allowedRoots: new Set(["00_设定", "01_大纲", "02_正文", "03_台账", "04_资料与审查", ".ani-novel"]),
+      initDirs: [
+        "00_设定/人物", "01_大纲", "02_正文", "03_台账",
+        "04_资料与审查/reviews", "04_资料与审查/deconstruction", "04_资料与审查/exports",
+        ".ani-novel/adaptations", ".ani-novel/proposals",
+      ],
+      isTargetCurvePath: (rel) => rel === ".ani-novel/tension-curve.yaml" || /^\.ani-novel\/volume-\d{3}-tension\.yaml$/.test(rel),
+      volumeCurveRegex: /^\.ani-novel\/volume-(\d{3})-tension\.yaml$/,
+    };
+  }
+  return {
+    name: "standard",
+    stateRel: "novel-state.yaml",
+    blueprintRel: "book/blueprint.md",
+    worldRel: null,
+    ledgerRel: "book/ledger.yaml",
+    bookCurveRel: "book/tension-curve.yaml",
+    charactersDir: "book/characters",
+    volumePlanRel: (v) => `volumes/volume-${pad3(v)}.md`,
+    volumeCurveRel: (v) => `volumes/volume-${pad3(v)}-tension.yaml`,
+    actualCurveRel: (v) => `workspace/analysis/volume-${pad3(v)}-tension-actual.yaml`,
+    chaptersDir: "chapters",
+    chapterRel: (n) => `chapters/chapter-${pad3(n)}.md`,
+    findChapterRel: (diskFiles, n) => diskFiles.find((p) => p === `chapters/chapter-${pad3(n)}.md`),
+    ideasRel: "workspace/ideas.md",
+    adaptationsDir: "workspace/references/adaptations",
+    exportsDir: "exports",
+    reviewsDir: "workspace/reviews",
+    marketRadarDir: "workspace/market-radar",
+    marketReportsDir: "workspace/market-radar",
+    preferencesRel: "workspace/author-preferences.yaml",
+    ledgerMd: null,
+    scanRoots: ["book", "volumes", "chapters", "workspace", "exports"],
+    allowedRoots: new Set(["book", "volumes", "chapters", "workspace", "exports"]),
+    initDirs: [
+      "book/characters", "volumes", "chapters",
+      "workspace/proposals", "workspace/reviews", "workspace/references/adaptations", "workspace/analysis",
+      "exports",
+    ],
+    isTargetCurvePath: (rel) => rel === "book/tension-curve.yaml" || /^volumes\/volume-\d{3}-tension\.yaml$/.test(rel),
+    volumeCurveRegex: /^volumes\/volume-(\d{3})-tension\.yaml$/,
+  };
+}
+
+export function normalizeRelPath(value, layout) {
+  if (/^(?:[a-z]:[\\/]|[\\/]{1,2})/i.test(value)) throw new CliError("INVALID_NOVEL_PATH", `路径非法：${value}`);
+  const norm = value.replaceAll("\\", "/");
+  const parts = norm.split("/");
+  if (parts.length < 2 || !layout.allowedRoots.has(parts[0]) || parts.some((p) => !p || p === "." || p === "..")) {
+    throw new CliError("INVALID_NOVEL_PATH", `路径超出作品目录边界：${value}`);
+  }
+  return norm;
+}
+
+export function isAuthorityPlanPath(rel, volume, layout) {
+  return [
+    layout.blueprintRel,
+    ...(layout.worldRel ? [layout.worldRel] : []),
+    layout.bookCurveRel,
+    layout.volumePlanRel(volume),
+    layout.volumeCurveRel(volume),
+  ].includes(rel);
+}
+
+export function createTransaction() {
+  const snapshots = new Map();
+  let rolledBack = false;
+  return {
+    committed: [],
+    async write(filePath, content) {
+      const abs = path.resolve(filePath);
+      if (!snapshots.has(abs)) {
+        const previousContent = await readOptional(abs);
+        snapshots.set(abs, { existed: previousContent !== null, previousContent });
+      }
+      await atomicWrite(abs, content);
+      this.committed.push(abs);
+    },
+    async rollback() {
+      if (rolledBack) return;
+      rolledBack = true;
+      const entries = [...snapshots.entries()].reverse();
+      for (const [abs, snap] of entries) {
+        try {
+          if (snap.existed) await atomicWrite(abs, snap.previousContent);
+          else await unlink(abs).catch((err) => { if (err?.code !== "ENOENT") throw err; });
+        } catch { /* best-effort rollback */ }
+      }
+    },
+  };
+}
+
+export async function runTransactionalWrites(writes) {
+  const tx = createTransaction();
+  try {
+    for (const entry of writes) {
+      await tx.write(entry.filePath, entry.content);
+    }
+    return { ok: true, written: tx.committed };
+  } catch (err) {
+    await tx.rollback();
+    throw err;
+  }
+}
+
+export function hasDefinedCharacterAppearance(content) {
+  return String(content ?? "").split(/\r?\n/).some((line) => {
+    const field = line.trim().replace(/^(?:[-*]\s+|#{1,6}\s+)/, "");
+    const match = /^外貌与辨识特征\s*[：:]\s*(.+)$/.exec(field);
+    const value = match?.[1]?.trim() ?? "";
+    return value.length >= 4 && !MISSING_APPEARANCE.test(value);
+  });
+}
+
+export function extractCharacterId(rel, content, layout) {
+  if (layout.name === "standard") return path.basename(rel, ".md");
+  const { frontmatter, body } = parseFrontmatter(content);
+  if (typeof frontmatter?.id === "string" && frontmatter.id.trim()) return frontmatter.id.trim();
+  const idMatch = body.match(/角色\s*ID\s*[：:]\s*([a-z0-9-]+)/i);
+  if (idMatch) return idMatch[1].trim();
+  return null;
+}
+
+export function extractCharacterDisplayName(profile) {
+  if (typeof profile.name === "string" && profile.name.trim()) return profile.name.trim();
+  const heading = String(profile.content ?? "").match(/^#\s+(.+)$/m);
+  if (heading) return heading[1].trim();
+  return profile.id;
+}
+
+export function chineseChapterNumber(value) {
+  if (/^\d+$/.test(value)) return Number(value);
+  const digits = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  const units = { 十: 10, 百: 100, 千: 1000 };
+  let total = 0;
+  let digit = 0;
+  for (const ch of value) {
+    if (ch in digits) digit = digits[ch];
+    else if (ch in units) { total += (digit || 1) * units[ch]; digit = 0; }
+    else return Number.NaN;
+  }
+  return total + digit;
+}
+
+export function chapterPlanNumbers(plan) {
+  const re = /^#{1,6}\s*第\s*([\d零〇一二两三四五六七八九十百千]+)\s*章(?=\s|《|[：:—-]|$).*$/gm;
+  return [...String(plan ?? "").matchAll(re)].map((m) => chineseChapterNumber(m[1])).filter(Number.isFinite);
+}
+
+export function extractChapterCardSection(planText, chapterNum) {
+  const text = String(planText ?? "");
+  const re = /^#{1,6}\s*第\s*([\d零〇一二两三四五六七八九十百千]+)\s*章(?=\s|《|[：:—-]|$).*$/gm;
+  const matches = [...text.matchAll(re)].map((m) => ({
+    num: chineseChapterNumber(m[1]),
+    index: m.index,
+  })).filter((m) => Number.isFinite(m.num));
+  const targetIdx = matches.findIndex((m) => m.num === chapterNum);
+  if (targetIdx < 0) return null;
+  const start = matches[targetIdx].index;
+  const end = targetIdx + 1 < matches.length ? matches[targetIdx + 1].index : text.length;
+  return text.slice(start, end).trim();
+}
+
+export function mergeLedger(ledger, chapter, delta) {
+  const next = structuredClone(ledger);
+  next.decisions ??= [];
+  next.characters ??= [];
+  next.worldRules ??= [];
+  next.openThreads ??= [];
+  next.continuity ??= [];
+  const unique = (arr) => [...new Set(arr)];
+
+  for (const update of delta.characterUpdates ?? []) {
+    const current = next.characters.find((c) => c.id === update.id);
+    const kn = Array.isArray(update.knowledge) ? update.knowledge : [];
+    const rels = Array.isArray(update.relationships) ? update.relationships : [];
+    const items = Array.isArray(update.items) ? unique(update.items) : undefined;
+    const abilities = Array.isArray(update.abilities) ? unique(update.abilities) : undefined;
+    if (current) {
+      if (update.name) current.name = update.name;
+      if (update.role) current.role = update.role;
+      if (update.goal) current.goal = update.goal;
+      if (update.state) current.state = update.state;
+      current.knowledge = unique([...(current.knowledge ?? []), ...kn]);
+      if (rels.length) current.relationships = unique(rels);
+      if (items !== undefined) current.items = items;
+      if (abilities !== undefined) current.abilities = abilities;
+    } else {
+      next.characters.push({
+        id: update.id,
+        name: update.name ?? update.id,
+        role: update.role ?? "待补充",
+        goal: update.goal ?? "待补充",
+        state: update.state ?? "未知",
+        knowledge: unique(kn),
+        relationships: unique(rels),
+        ...(items !== undefined ? { items } : {}),
+        ...(abilities !== undefined ? { abilities } : {}),
+      });
+    }
+  }
+
+  for (const rule of delta.worldRules ?? []) {
+    const idx = next.worldRules.findIndex((r) => r.id === rule.id);
+    const normalized = { id: rule.id, rule: rule.rule, exceptions: Array.isArray(rule.exceptions) ? unique(rule.exceptions) : [] };
+    if (idx >= 0) next.worldRules[idx] = normalized;
+    else next.worldRules.push(normalized);
+  }
+
+  for (const thread of delta.threads ?? []) {
+    const current = next.openThreads.find((t) => t.id === thread.id);
+    if (current) {
+      Object.assign(current, { kind: thread.kind, text: thread.text, status: thread.status, lastAdvancedChapter: chapter });
+    } else {
+      next.openThreads.push({
+        id: thread.id,
+        kind: thread.kind,
+        text: thread.text,
+        status: thread.status,
+        introducedChapter: chapter,
+        lastAdvancedChapter: chapter,
+      });
+    }
+  }
+
+  if (Array.isArray(delta.timelineEvents) && delta.timelineEvents.length > 0) {
+    next.timeline ??= [];
+    for (const ev of delta.timelineEvents) {
+      if (ev && typeof ev.event === "string" && ev.event.trim()) {
+        next.timeline.push({
+          chapter,
+          time: String(ev.time ?? `第${chapter}章`),
+          event: ev.event.trim(),
+          ...(ev.location ? { location: String(ev.location).trim() } : {}),
+        });
+      }
+    }
+  }
+
+  next.continuity.push({ chapter, changes: unique(delta.changes ?? []) });
+  return next;
+}
+
+export function validateLedgerObject(ledger) {
+  const errors = [];
+  if (!ledger || typeof ledger !== "object" || Array.isArray(ledger)) return ["账本必须是 YAML 对象"];
+  if (ledger.version !== 1) errors.push("ledger.yaml 的 version 必须为 1");
+  for (const key of Object.keys(ledger)) {
+    if (!LEDGER_KEYS.has(key)) errors.push(`ledger.yaml 包含未定义顶层字段：${key}`);
+  }
+  const arrayFields = ["decisions", "characters", "worldRules", "openThreads", "timeline", "continuity"];
+  for (const f of arrayFields) {
+    if (ledger[f] !== undefined && !Array.isArray(ledger[f])) errors.push(`ledger.yaml 的 ${f} 必须是数组`);
+  }
+  for (const [i, ch] of (ledger.characters ?? []).entries()) {
+    if (!ch || typeof ch !== "object") { errors.push(`characters[${i}] 必须是对象`); continue; }
+    for (const req of ["id", "name", "role", "goal", "state"]) {
+      if (typeof ch[req] !== "string" || !ch[req].trim()) errors.push(`characters[${i}].${req} 必须是非空字符串`);
+    }
+    for (const strArr of ["knowledge", "items", "abilities"]) {
+      if (ch[strArr] !== undefined && (!Array.isArray(ch[strArr]) || ch[strArr].some((x) => typeof x !== "string"))) {
+        errors.push(`characters[${i}].${strArr} 必须是字符串数组`);
+      }
+    }
+    if (ch.relationships !== undefined && (!Array.isArray(ch.relationships) || ch.relationships.some((x) => typeof x !== "string"))) {
+      errors.push(`characters[${i}].relationships 必须是字符串数组（格式："对方ID: 当前关系——依据"），不能写成对象`);
+    }
+  }
+  for (const [i, r] of (ledger.worldRules ?? []).entries()) {
+    if (typeof r?.id !== "string" || typeof r?.rule !== "string") errors.push(`worldRules[${i}] 缺少 id 或 rule`);
+    if (r?.exceptions !== undefined && (!Array.isArray(r.exceptions) || r.exceptions.some((x) => typeof x !== "string"))) {
+      errors.push(`worldRules[${i}].exceptions 必须是字符串数组`);
+    }
+  }
+  for (const [i, t] of (ledger.openThreads ?? []).entries()) {
+    if (!THREAD_KINDS.has(t?.kind)) errors.push(`openThreads[${i}].kind 无效：${t?.kind}`);
+    if (!THREAD_STATUSES.has(t?.status)) errors.push(`openThreads[${i}].status 无效：${t?.status}`);
+    if (!Number.isInteger(t?.introducedChapter) || t.introducedChapter < 0) errors.push(`openThreads[${i}].introducedChapter 必须是非负整数`);
+    if (!Number.isInteger(t?.lastAdvancedChapter) || t.lastAdvancedChapter < 0) errors.push(`openThreads[${i}].lastAdvancedChapter 必须是非负整数`);
+  }
+  for (const [i, ev] of (ledger.timeline ?? []).entries()) {
+    if (!Number.isInteger(ev?.chapter) || ev.chapter < 0) errors.push(`timeline[${i}].chapter 必须是非负整数`);
+    if (typeof ev?.event !== "string" || !ev.event.trim()) errors.push(`timeline[${i}].event 必须是非空字符串`);
+  }
+  return errors;
+}
+
+export async function listNovelDiskFiles(novelDir, layout) {
+  const results = [];
+  async function walk(relBase) {
+    const abs = path.join(novelDir, relBase);
+    let entries;
+    try { entries = await readdir(abs, { withFileTypes: true }); }
+    catch (err) { if (err?.code === "ENOENT") return; throw err; }
+    for (const entry of entries) {
+      const rel = `${relBase}/${entry.name}`.replaceAll("\\", "/");
+      if (rel === layout.stateRel) continue;
+      if (rel === layout.marketRadarDir || rel === layout.marketReportsDir || rel === layout.preferencesRel) continue;
+      if (entry.isDirectory()) await walk(rel);
+      else if (entry.isFile() && /\.(?:md|ya?ml|txt|json)$/i.test(entry.name)) results.push(rel);
+    }
+  }
+  for (const root of layout.scanRoots) await walk(root);
+  return results.sort();
+}
+
+export async function loadState(novelDir) {
+  const obsidianRaw = await readOptional(path.join(novelDir, ".ani-novel/novel-state.yaml"));
+  if (obsidianRaw !== null) {
+    const state = parseYaml(obsidianRaw);
+    if (!state || typeof state !== "object") throw new CliError("STATE_INVALID", ".ani-novel/novel-state.yaml 解析失败。");
+    state.files ??= {};
+    state.layout ??= "obsidian";
+    state.scope ??= "long";
+    return { state, layout: getLayout(state.layout) };
+  }
+  const stdRaw = await readOptional(path.join(novelDir, "novel-state.yaml"));
+  if (stdRaw !== null) {
+    const state = parseYaml(stdRaw);
+    if (!state || typeof state !== "object") throw new CliError("STATE_INVALID", "novel-state.yaml 解析失败。");
+    state.files ??= {};
+    state.layout ??= "standard";
+    state.scope ??= "long";
+    return { state, layout: getLayout(state.layout) };
+  }
+  throw new CliError("NOVEL_NOT_FOUND", `未找到 novel-state.yaml（已检查 .ani-novel/novel-state.yaml 与根目录），请先运行 init。`);
+}
+
+export async function saveState(novelDir, state, layout, writer = atomicWrite) {
+  state.updatedAt = new Date().toISOString();
+  await writer(path.join(novelDir, layout.stateRel), stringifyYaml(state));
+}
+
+export function upsertSyncBlock(existing, defaultHeader, syncedBody) {
+  const block = `${SYNC_START}\n${syncedBody.trimEnd()}\n${SYNC_END}`;
+  if (existing === null) return `${defaultHeader.trimEnd()}\n\n${block}\n`;
+  const startIdx = existing.indexOf(SYNC_START);
+  const endIdx = existing.indexOf(SYNC_END);
+  if (startIdx >= 0 && endIdx > startIdx) {
+    return `${existing.slice(0, startIdx)}${block}${existing.slice(endIdx + SYNC_END.length)}`;
+  }
+  return `${existing.trimEnd()}\n\n${block}\n`;
+}
+
+export async function advanceVolume(novelDir, targetVolume = undefined) {
+  const { state, layout } = await loadState(novelDir);
+  const nextVol = targetVolume !== undefined ? Number(targetVolume) : (state.currentVolume + 1);
+  if (!Number.isInteger(nextVol) || nextVol < 1 || nextVol === state.currentVolume) {
+    throw new CliError("INVALID_VOLUME", `目标卷号无效（必须为大于等于 1 且不同于当前卷 ${state.currentVolume} 的整数）：${targetVolume}`);
+  }
+  state.currentVolume = nextVol;
+  delete state.confirmedPlan;
+  await saveState(novelDir, state, layout);
+  return {
+    ok: true,
+    layout: layout.name,
+    currentVolume: state.currentVolume,
+    nextChapter: state.nextChapter,
+    volumePlanRel: layout.volumePlanRel(nextVol),
+    volumeCurveRel: layout.volumeCurveRel(nextVol),
+    planConfirmed: false,
+  };
+}
+
+export async function setNovelPhase(novelDir, phase) {
+  if (!["discovery", "writing", "completed"].includes(phase)) {
+    throw new CliError("INVALID_PHASE", `phase 仅支持 discovery / writing / completed（收到：${phase}）`);
+  }
+  const { state, layout } = await loadState(novelDir);
+  if (phase === "writing") {
+    const required = state.scope === "short"
+      ? [layout.blueprintRel, layout.ledgerRel]
+      : [layout.blueprintRel, layout.ledgerRel, layout.bookCurveRel];
+    const missing = [];
+    for (const rel of required) {
+      if (await readOptional(path.join(novelDir, rel)) === null) missing.push(rel);
+    }
+    if (missing.length) {
+      throw new CliError("BLUEPRINT_INCOMPLETE", `缺少进入 writing 阶段的必要文件：${missing.join("、")}`, { missing });
+    }
+  }
+  const previousPhase = state.phase;
+  state.phase = phase;
+  await saveState(novelDir, state, layout);
+  return { ok: true, layout: layout.name, previousPhase, phase: state.phase };
+}
+
+export async function recordPreference(novelDir, { kind, value, scope = "novel", excerpt = undefined }) {
+  if (!["choice", "like", "dislike"].includes(kind)) {
+    throw new CliError("INVALID_PREFERENCE", `kind 仅支持 choice / like / dislike（收到：${kind}）`);
+  }
+  if (!["novel", "global"].includes(scope)) {
+    throw new CliError("INVALID_PREFERENCE", `scope 仅支持 novel / global（收到：${scope}）`);
+  }
+  const cleanValue = String(value ?? "").trim();
+  if (!cleanValue || cleanValue.length > 500) {
+    throw new CliError("INVALID_PREFERENCE", "value 必须为 1–500 字符的非空字符串。");
+  }
+  const { layout } = await loadState(novelDir);
+  const prefPath = path.join(novelDir, layout.preferencesRel);
+  const existingRaw = await readOptional(prefPath);
+  const existing = existingRaw ? parseYaml(existingRaw) : null;
+  const priorSignals = Array.isArray(existing?.signals) ? existing.signals : [];
+  const signal = {
+    id: randomUUID(),
+    kind,
+    scope,
+    value: cleanValue,
+    ...(excerpt && String(excerpt).trim() ? { excerpt: String(excerpt).trim().slice(0, 1000) } : {}),
+    createdAt: new Date().toISOString(),
+  };
+  const signals = [...priorSignals, signal].slice(-200);
+  await atomicWrite(prefPath, stringifyYaml({ signals }));
+  return { ok: true, preferencesPath: prefPath, totalSignals: signals.length, recorded: signal };
+}
+
+export async function listPreferences(novelDir, { limit = 20, scope = "all" } = {}) {
+  if (!["all", "novel", "global"].includes(scope)) {
+    throw new CliError("INVALID_PREFERENCE", `scope 仅支持 all / novel / global（收到：${scope}）`);
+  }
+  const { layout } = await loadState(novelDir);
+  const prefPath = path.join(novelDir, layout.preferencesRel);
+  const existingRaw = await readOptional(prefPath);
+  const existing = existingRaw ? parseYaml(existingRaw) : null;
+  const all = Array.isArray(existing?.signals) ? existing.signals : [];
+  const filtered = scope === "all" ? all : all.filter((s) => (s?.scope ?? "novel") === scope);
+  const n = Math.max(1, Math.min(200, Number(limit) || 20));
+  return {
+    ok: true,
+    preferencesPath: prefPath,
+    totalCount: all.length,
+    signals: filtered.slice(-n),
+  };
+}
+
+function chapterProseChars(markdown) {
+  const body = stripFrontmatter(markdown).replace(/^#{1,6}\s+[^\r\n]*\r?\n?/, "").trim();
+  return body.replace(/\s+/g, "").length;
+}
+
+export async function computeBookStats(novelDir, ctx = null) {
+  const { state, layout } = ctx ?? await loadState(novelDir);
+  const diskFiles = await listNovelDiskFiles(novelDir, layout);
+  const count = Math.max(0, (state.nextChapter ?? 1) - 1);
+  const chapters = [];
+  const chapterContents = [];
+  for (let c = 1; c <= count; c += 1) {
+    const rel = layout.findChapterRel(diskFiles, c);
+    if (!rel) continue;
+    const raw = await readOptional(path.join(novelDir, rel));
+    if (raw === null) continue;
+    const { frontmatter, body } = parseFrontmatter(raw);
+    const heading = body.match(/^#{1,6}\s+(.+)$/m)?.[1]?.trim() ?? path.basename(rel, ".md");
+    const chars = chapterProseChars(raw);
+    chapters.push({
+      chapter: c,
+      path: rel,
+      title: heading,
+      chars,
+      ...(typeof frontmatter?.summary === "string" && frontmatter.summary.trim() ? { summary: frontmatter.summary.trim() } : {}),
+    });
+    chapterContents.push({ chapter: c, text: stripFrontmatter(raw) });
+  }
+  const totalChars = chapters.reduce((sum, ch) => sum + ch.chars, 0);
+  const avgChars = chapters.length ? Math.round(totalChars / chapters.length) : 0;
+  let shortest = null;
+  let longest = null;
+  for (const ch of chapters) {
+    if (!shortest || ch.chars < shortest.chars) shortest = { chapter: ch.chapter, chars: ch.chars };
+    if (!longest || ch.chars > longest.chars) longest = { chapter: ch.chapter, chars: ch.chars };
+  }
+
+  const ledgerRaw = await readOptional(path.join(novelDir, layout.ledgerRel));
+  const ledger = ledgerRaw ? parseYaml(ledgerRaw) : {};
+  const openThreads = Array.isArray(ledger?.openThreads) ? ledger.openThreads : [];
+  const openCount = openThreads.filter((t) => t.status === "open").length;
+  const advancedCount = openThreads.filter((t) => t.status === "advanced").length;
+  const resolvedCount = openThreads.filter((t) => t.status === "resolved").length;
+  const resolutionRate = openThreads.length ? Number((resolvedCount / openThreads.length).toFixed(4)) : 0;
+
+  const characterAppearances = (ledger?.characters ?? []).map((c) => ({
+    id: c.id,
+    name: c.name,
+    chapters: chapterContents
+      .filter((ch) => c.name && ch.text.includes(c.name))
+      .map((ch) => ch.chapter),
+  }));
+
+  const actRaw = await readOptional(path.join(novelDir, layout.actualCurveRel(state.currentVolume)));
+  const tgtRaw = await readOptional(path.join(novelDir, layout.volumeCurveRel(state.currentVolume)));
+  const actCurve = actRaw ? parseYaml(actRaw) : null;
+  const tgtCurve = tgtRaw ? parseYaml(tgtRaw) : null;
+  const tensionDiagnostics = actCurve?.points ? diagnoseTension(actCurve.points, tgtCurve?.points ?? []) : [];
+
+  return {
+    ok: true,
+    layout: layout.name,
+    title: state.title,
+    phase: state.phase,
+    currentVolume: state.currentVolume,
+    nextChapter: state.nextChapter,
+    chapterCount: chapters.length,
+    totalChars,
+    avgChars,
+    shortest,
+    longest,
+    chapters,
+    characterAppearances,
+    threads: {
+      open: openCount,
+      advanced: advancedCount,
+      resolved: resolvedCount,
+      total: openThreads.length,
+      resolutionRate,
+    },
+    tensionDiagnostics,
+  };
+}
+
+export async function assembleChapterContext(novelDir, options = {}) {
+  const { state, layout } = await loadState(novelDir);
+  const chapter = options.chapter !== undefined ? Number(options.chapter) : state.nextChapter;
+  if (!Number.isInteger(chapter) || chapter < 1) {
+    throw new CliError("INVALID_ARGS", `章节号必须为正整数：${options.chapter}`);
+  }
+  const role = options.role ? String(options.role) : "writer";
+  if (role !== "writer" && role !== "critic") {
+    throw new CliError("INVALID_ARGS", `role 仅支持 writer 或 critic（收到：${role}）`);
+  }
+  const brief = options.brief ? String(options.brief).trim() : null;
+  const diskFiles = await listNovelDiskFiles(novelDir, layout);
+
+  // Layer 3: chapterCard
+  const vpRel = layout.volumePlanRel(state.currentVolume);
+  const vpRaw = await readOptional(path.join(novelDir, vpRel));
+  const bpRaw = await readOptional(path.join(novelDir, layout.blueprintRel));
+  const worldRaw = layout.worldRel ? await readOptional(path.join(novelDir, layout.worldRel)) : null;
+  let chapterCard = vpRaw ? extractChapterCardSection(vpRaw, chapter) : null;
+  if (!chapterCard && state.scope === "short" && bpRaw) {
+    chapterCard = extractChapterCardSection(bpRaw, chapter);
+  }
+
+  // Layer 4: tensionWindow (N-1 .. N+1)
+  const vcRaw = await readOptional(path.join(novelDir, layout.volumeCurveRel(state.currentVolume)));
+  const vc = vcRaw ? parseYaml(vcRaw) : null;
+  const tensionWindow = Array.isArray(vc?.points)
+    ? vc.points.filter((p) => p.chapter >= chapter - 1 && p.chapter <= chapter + 1).sort((a, b) => a.chapter - b.chapter)
+    : [];
+
+  // Layer 5: globalDesign
+  const globalDesign = {
+    blueprintRel: layout.blueprintRel,
+    blueprint: bpRaw ?? null,
+    ...(layout.worldRel ? { worldRel: layout.worldRel, world: worldRaw ?? null } : {}),
+  };
+
+  // Layer 8: previousChapter
+  let previousChapter = null;
+  if (chapter > 1) {
+    const prevRel = layout.findChapterRel(diskFiles, chapter - 1);
+    const prevRaw = prevRel ? await readOptional(path.join(novelDir, prevRel)) : null;
+    if (prevRaw !== null) {
+      previousChapter = { path: prevRel, content: stripFrontmatter(prevRaw) };
+    }
+  }
+
+  // Layer 6: characters (include all if <= 30,000 chars, else filter to referenced)
+  const charFiles = [];
+  const charPrefix = `${layout.charactersDir}/`;
+  let totalCharSize = 0;
+  for (const rel of diskFiles.filter((p) => p.startsWith(charPrefix) && p.endsWith(".md"))) {
+    const content = await readOptional(path.join(novelDir, rel));
+    if (content === null) continue;
+    const id = extractCharacterId(rel, content, layout) ?? path.basename(rel, ".md");
+    const name = extractCharacterDisplayName({ id, content });
+    totalCharSize += content.length;
+    charFiles.push({ id, name, path: rel, content });
+  }
+  let characters = charFiles;
+  if (totalCharSize > 30_000) {
+    const refText = `${chapterCard ?? ""}\n${previousChapter?.content ?? ""}`;
+    characters = charFiles.filter((c) => refText.includes(c.name) || refText.includes(c.id));
+  }
+
+  // Layer 7: ledger
+  const ledgerRaw = await readOptional(path.join(novelDir, layout.ledgerRel));
+  const parsedLedger = ledgerRaw ? parseYaml(ledgerRaw) : {};
+  const unresolvedThreads = (parsedLedger?.openThreads ?? []).filter((t) => t.status !== "resolved");
+  const ledger = { ...parsedLedger, unresolvedThreads };
+
+  // Layer 9: activeAdaptations + recentPreferences
+  const adaptPrefix = `${layout.adaptationsDir}/`;
+  const activeAdaptations = [];
+  const skippedAdaptations = [];
+  for (const rel of diskFiles.filter((p) => p.startsWith(adaptPrefix) && p.endsWith(".yaml"))) {
+    const raw = await readOptional(path.join(novelDir, rel));
+    if (!raw) continue;
+    let ad;
+    try { ad = parseYaml(raw); } catch { continue; }
+    if (ad?.status !== "approved") continue;
+    const from = ad?.scope?.fromChapter;
+    const to = ad?.scope?.toChapter;
+    if (!Number.isInteger(from) || !Number.isInteger(to) || chapter < from || chapter > to) continue;
+
+    let stale = false;
+    if (ad?.authorityFiles && typeof ad.authorityFiles === "object") {
+      for (const [ap, expectedSha] of Object.entries(ad.authorityFiles)) {
+        const curRaw = await readOptional(path.join(novelDir, ap));
+        if (curRaw === null || contentHash(curRaw) !== expectedSha) {
+          stale = true;
+          break;
+        }
+      }
+    }
+    if (stale) {
+      skippedAdaptations.push({ path: rel, id: ad.id ?? path.basename(rel, ".yaml"), reason: "stale" });
+      continue;
+    }
+    if (role === "writer") {
+      activeAdaptations.push({
+        id: ad.id,
+        path: rel,
+        summary: ad.summary,
+        constraints: Array.isArray(ad?.constraints?.writing) ? ad.constraints.writing : [],
+      });
+    } else {
+      activeAdaptations.push({
+        id: ad.id,
+        path: rel,
+        summary: ad.summary,
+        constraints: Array.isArray(ad?.constraints?.review) ? ad.constraints.review : [],
+        doNotCopy: (ad.selectedInsights ?? []).map((i) => ({ id: i.id, title: i.title, doNotCopy: i.doNotCopy })),
+      });
+    }
+  }
+
+  const prefResult = await listPreferences(novelDir, { limit: 20 });
+  const recentPreferences = prefResult.signals;
+
+  const layers = {
+    task: {
+      role,
+      chapter,
+      volume: state.currentVolume,
+      title: state.title,
+      layout: layout.name,
+      scope: state.scope,
+      nextChapter: state.nextChapter,
+    },
+    brief,
+    chapterCard,
+    tensionWindow,
+    globalDesign,
+    characters,
+    ledger,
+    previousChapter,
+    activeAdaptations,
+    recentPreferences,
+  };
+  const totalChars = JSON.stringify(layers).length;
+  return { ok: true, role, chapter, layers, skippedAdaptations, totalChars };
+}
+
+export async function renderObsidianDashboard(novelDir, state, layout, existing = null) {
+  const stats = await computeBookStats(novelDir, { state, layout });
+  const diskFiles = await listNovelDiskFiles(novelDir, layout);
+  const charPrefix = `${layout.charactersDir}/`;
+  const charLinks = diskFiles
+    .filter((p) => p.startsWith(charPrefix) && p.endsWith(".md"))
+    .map((p) => `- [[${path.basename(p, ".md")}]]`);
+
+  const parentDir = path.dirname(novelDir);
+  let parentHasObsidian = false;
+  if (parentDir !== novelDir) {
+    try { parentHasObsidian = (await stat(path.join(parentDir, ".obsidian"))).isDirectory(); }
+    catch { parentHasObsidian = false; }
+  }
+  const marketCandidateDirs = [
+    ...(parentHasObsidian ? [
+      path.join(parentDir, "00_市场雷达"),
+      path.join(parentDir, "市场雷达"),
+      path.join(parentDir, "market-radar"),
+    ] : []),
+    path.join(novelDir, layout.marketReportsDir),
+    path.join(novelDir, "市场雷达"),
+    path.join(novelDir, "04_资料与审查/market-radar"),
+  ];
+  let hasMarketSnap = false;
+  let hasMarketSum = false;
+  for (const dir of marketCandidateDirs) {
+    if (!hasMarketSnap && await readOptional(path.join(dir, "最新榜单快照.md")) !== null) hasMarketSnap = true;
+    if (!hasMarketSum && await readOptional(path.join(dir, "最新题材分析.md")) !== null) hasMarketSum = true;
+  }
+
+  const navItems = ["[[世界观]]", "[[总纲]]", "[[人物状态]]", "[[时间线]]", "[[伏笔]]"];
+  if (hasMarketSnap) navItems.push("[[最新榜单快照]]");
+  if (hasMarketSum) navItems.push("[[最新题材分析]]");
+
+  const chapterLines = stats.chapters.length
+    ? stats.chapters.map((ch) => `- [[${path.basename(ch.path, ".md")}]] · ${ch.chars} 字${ch.summary ? ` — ${ch.summary}` : ""}`)
+    : ["- _暂无已提交章节_"];
+
+  const ledgerRaw = await readOptional(path.join(novelDir, layout.ledgerRel));
+  const ledger = ledgerRaw ? parseYaml(ledgerRaw) : {};
+  const unresolved = (ledger?.openThreads ?? []).filter((t) => t.status !== "resolved");
+  const threadLines = unresolved.length
+    ? unresolved.map((t) => `- \`${t.id}\` [${t.kind}/${t.status}] ${t.text}`)
+    : ["- 无未回收伏笔"];
+
+  const diagLines = stats.tensionDiagnostics.length
+    ? stats.tensionDiagnostics.map((d) => `- \`${d.type}\`（第 ${d.fromChapter}–${d.toChapter} 章）：${d.message}`)
+    : ["- 暂无张力异常"];
+
+  const header = `---\ntags: [总览]\n---\n\n# 《${state.title}》作品总览`;
+  const body = [
+    "## 进度与统计",
+    "",
+    `- **阶段**：\`${state.phase}\` · **当前卷**：第 ${state.currentVolume} 卷 · **下一章**：第 ${state.nextChapter} 章`,
+    `- **已提交章节**：${stats.chapterCount} 章 · **总字数**：${stats.totalChars} 字 · **章均**：${stats.avgChars} 字`,
+    `- **伏笔状态**：未回收 ${stats.threads.open} / 推进中 ${stats.threads.advanced} / 已回收 ${stats.threads.resolved}（回收率 ${Math.round(stats.threads.resolutionRate * 100)}%）`,
+    "",
+    "## 核心导航",
+    "",
+    navItems.join(" · "),
+    "",
+    "## 角色档案索引",
+    "",
+    ...(charLinks.length ? charLinks : ["- _暂无角色卡_"]),
+    "",
+    "## 已提交章节",
+    "",
+    ...chapterLines,
+    "",
+    "## 未回收伏笔",
+    "",
+    ...threadLines,
+    "",
+    "## 最新张力异常提示",
+    "",
+    ...diagLines,
+  ].join("\n");
+
+  return upsertSyncBlock(existing, header, body);
+}
+
+export async function syncObsidianLedgers(novelDir, state, layout, writer = atomicWrite) {
+  if (!layout.ledgerMd) return { syncedFiles: [], dashboardFile: null };
+  const ledgerRaw = await readOptional(path.join(novelDir, layout.ledgerRel));
+  if (ledgerRaw === null) return { syncedFiles: [], dashboardFile: null };
+  const ledger = parseYaml(ledgerRaw);
+  const diskFiles = await listNovelDiskFiles(novelDir, layout);
+
+  const nameById = new Map((ledger.characters ?? []).map((c) => [c.id, c.name]));
+  const linkChapter = (chNum) => {
+    if (!chNum || chNum <= 0) return "开篇前";
+    const found = layout.findChapterRel(diskFiles, chNum);
+    return found ? `[[${path.basename(found, ".md")}]]` : `第${chNum}章`;
+  };
+  const linkRel = (entry) => {
+    const m = String(entry).match(/^([a-z0-9-]+)\s*[:：]\s*(.+)$/i);
+    if (m && nameById.has(m[1])) return `[[${nameById.get(m[1])}]]（${m[1]}）：${m[2]}`;
+    return String(entry);
+  };
+
+  // 1. 03_台账/人物状态.md
+  const charSections = (ledger.characters ?? []).map((c) => {
+    const lines = [
+      `## [[${c.name}]]（\`${c.id}\` · ${c.role}）`,
+      `- **当前目标**：${c.goal}`,
+      `- **当前状态**：${c.state}`,
+      `- **已知信息**：${(c.knowledge ?? []).length ? c.knowledge.join("；") : "无"}`,
+      `- **当前关系**：${(c.relationships ?? []).length ? c.relationships.map(linkRel).join("；") : "无"}`,
+    ];
+    if (Array.isArray(c.items) && c.items.length) lines.push(`- **持有物品**：${c.items.join("、")}`);
+    if (Array.isArray(c.abilities) && c.abilities.length) lines.push(`- **能力状态**：${c.abilities.join("、")}`);
+    return lines.join("\n");
+  });
+  const charBody = charSections.length ? charSections.join("\n\n") : "_暂无已登记角色状态。_";
+
+  // 2. 03_台账/时间线.md
+  const timelineRows = (ledger.timeline ?? []).length
+    ? ledger.timeline.map((ev) => `- ${linkChapter(ev.chapter)} · **${ev.time ?? `第${ev.chapter}章`}**${ev.location ? ` @ ${ev.location}` : ""}：${ev.event}`)
+    : (ledger.continuity ?? []).flatMap((c) => (c.changes ?? []).map((chg) => `- ${linkChapter(c.chapter)}：${chg}`));
+  const timelineBody = timelineRows.length ? timelineRows.join("\n") : "_暂无已提交章节时间线。_";
+
+  // 3. 03_台账/伏笔.md
+  const statusGroups = [
+    { key: "open", label: "未回收（Open）" },
+    { key: "advanced", label: "推进中（Advanced）" },
+    { key: "resolved", label: "已回收（Resolved）" },
+  ];
+  const threadSections = statusGroups.map((g) => {
+    const items = (ledger.openThreads ?? []).filter((t) => t.status === g.key);
+    const rows = items.length
+      ? items.map((t) => `- \`${t.id}\` [${t.kind}] ${t.text}（埋设：${linkChapter(t.introducedChapter)}，最近推进：${linkChapter(t.lastAdvancedChapter)}）`)
+      : ["- 无"];
+    return `## ${g.label}\n\n${rows.join("\n")}`;
+  });
+  const threadBody = threadSections.join("\n\n");
+
+  const targets = [
+    { rel: layout.ledgerMd.characters, header: "---\ntags: [台账, 人物状态]\n---\n\n# 人物状态台账", body: charBody },
+    { rel: layout.ledgerMd.timeline, header: "---\ntags: [台账, 时间线]\n---\n\n# 时间线台账", body: timelineBody },
+    { rel: layout.ledgerMd.threads, header: "---\ntags: [台账, 伏笔]\n---\n\n# 伏笔与线索台账", body: threadBody },
+  ];
+  const written = [];
+  const now = new Date().toISOString();
+  for (const t of targets) {
+    const abs = path.join(novelDir, t.rel);
+    const existing = await readOptional(abs);
+    const nextContent = upsertSyncBlock(existing, t.header, t.body);
+    await writer(abs, nextContent);
+    const prior = state.files[t.rel];
+    const hash = contentHash(nextContent);
+    state.files[t.rel] = {
+      sha256: hash,
+      version: (prior?.version ?? 0) + (prior?.sha256 === hash ? 0 : 1),
+      source: prior?.source === "author" ? "author" : "agent",
+      protected: Boolean(prior?.protected),
+      updatedAt: now,
+    };
+    written.push(t.rel);
+  }
+
+  // 4. Vault root dashboard (00_作品总览.md) — intentionally NOT tracked in state.files or syncedFiles
+  const dashAbs = path.join(novelDir, DASHBOARD_REL);
+  const dashExisting = await readOptional(dashAbs);
+  const dashContent = await renderObsidianDashboard(novelDir, state, layout, dashExisting);
+  await writer(dashAbs, dashContent);
+
+  return { syncedFiles: written, dashboardFile: DASHBOARD_REL };
+}

@@ -281,8 +281,8 @@ points:
 ## 9. 实际张力、机制迁移、作者偏好与修改提案
 
 - 实际张力文件（Obsidian: `.ani-novel/volume-001-tension-actual.yaml` / Standard: `workspace/analysis/volume-001-tension-actual.yaml`）：结构包含 `schemaVersion: 1`、`kind: actual`、`volume`、`basis.{targetCurveSha256, volumePlanSha256, chapterHashes, generatedAt}`、`points`、`diagnostics`。
-- 机制迁移提案（Obsidian: `.ani-novel/adaptations/<id>.yaml` / Standard: `workspace/references/adaptations/<id>.yaml`）：包含 `selectedInsights`（已剥离原文 `evidence`）、`scope.{fromChapter, toChapter}`、`summary`、`constraints.{planning, writing, review}`、`authorityFiles`、`status: proposed|approved|rejected|stale`。
-- 作者偏好（Obsidian: `.ani-novel/author-preferences.yaml` / Standard: `workspace/author-preferences.yaml`）：包含 `signals: [{ id, kind: choice|like|dislike, scope: novel|global, value, excerpt, createdAt }]`。
+- 机制迁移提案（Obsidian: `.ani-novel/adaptations/<id>.yaml` / Standard: `workspace/references/adaptations/<id>.yaml`）：包含 `schemaVersion: 1`、`id`、`status: proposed|approved|rejected|stale`、`scope.{fromChapter, toChapter}`、`selectedInsightIds`、`selectedInsights`（**严禁含 `evidence` 字段**，CLI `validate` 强制拦截 `ADAPTATION_EVIDENCE_LEAK`）、`summary`、`constraints.{planning, writing, review}`、`authorityFiles`（蓝图/世界观/全书曲线/当前卷计划的 SHA-256，不含 `ledger.yaml`）。
+- 作者偏好（Obsidian: `.ani-novel/author-preferences.yaml` / Standard: `workspace/author-preferences.yaml`）：包含 `signals: [{ id, kind: choice|like|dislike, scope: novel|global, value, excerpt?, createdAt }]`（保留最近 200 条，通过 `pref --add/--list` 管理）。
 
 ## 10. Critic 独立验收 JSON 合同（供 `commit-chapter --critic` 使用）
 
@@ -340,3 +340,50 @@ points:
   }
 }
 ```
+
+## 11. 市场雷达快照与题材分析合同（`latest.yaml` & `genre-summary.yaml`）
+
+- 榜单快照（Obsidian 多书库最外层: `<vault>/.ani-novel/market-radar/latest.yaml` + `<vault>/00_市场雷达/` 报告，单书子目录调用自动上浮至 `<vault>` / Standard: `workspace/market-radar/latest.yaml` / 未初始化普通项目: `<project>/market-radar/latest.yaml` / `--in-place`: `<dir>/latest.yaml`）：
+```yaml
+schemaVersion: 1
+capturedAt: "2026-12-20T10:30:00.000Z"
+sources:
+  - id: fanqie-new
+    platform: fanqie # fanqie | qidian | jinjiang
+    label: 番茄小说 · 新书榜
+    sourceUrl: "https://fanqienovel.com/rank/1_1"
+    status: succeeded # succeeded | failed
+    itemCount: 30
+items:
+  - id: "24位sha256前缀"
+    sourceId: fanqie-new
+    platform: fanqie
+    rank: 1
+    title: 书名
+    author: 作者名 # 可选；缺失时 UI 显示“作者未公开”
+    category: 分类 # 可选
+    heatLabel: 在读标签 # 可选
+    sourceUrl: "https://fanqienovel.com/page/..."
+```
+
+- 题材分析（`genre-summary.yaml` 与 `history/<ts>/summary.yaml`）：
+```yaml
+schemaVersion: 1
+snapshotCapturedAt: "2026-12-20T10:30:00.000Z"
+sourceIds: [fanqie-new]
+selectedItemIds: ["..."]
+selectedCount: 30
+generatedAt: "2026-12-20T10:32:00.000Z"
+overview: "2–4 句可见信号概述，并明确声明这不是成功保证。"
+genres: # 2–8 项（推荐 2–4 项）
+  - name: 题材名
+    observation: 聚合观察
+    evidence: ["所选榜单元数据中实际出现的书名/分类/标签"]
+feelCards: # 4–8 张（推荐 4 张）
+  - id: growth
+    label: 成长破局
+    prompt: "给开书阶段的直接中文原创需求（16–400 字）"
+    reason: "来自本次公开快照的理由"
+```
+
+- 快速开书种子（`buildQuickStartSeeds` 返回）：每项包含 `id`、`kind`（`genre | feel`）、`label`、`guidedTitle`、`guidedPrompt`（3 候选引导模式，含原创声明）与 `autonomousPrompt`（`autonomous_opening` 第 1–3 章全自动授权模式，含原创声明）。

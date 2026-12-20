@@ -101,3 +101,15 @@
 ```bash
 node <skill_dir>/scripts/novel_cli.mjs diagnose-tension <novel-dir>/workspace/analysis/volume-001-tension-actual.yaml --target <novel-dir>/volumes/volume-001-tension.yaml
 ```
+
+## 七、跨卷推进与全书完结
+
+当本卷写完准备开启下一卷，或全书收官归档时：
+
+```bash
+# 推进到下一卷（自动清空旧卷 confirmedPlan，需重新确认新卷计划与曲线）
+node <skill_dir>/scripts/novel_cli.mjs advance-volume <novel-dir> [--volume N]
+
+# 标记作品完结（completed 状态会拦截新的 commit-chapter，返回 NOVEL_COMPLETED）
+node <skill_dir>/scripts/novel_cli.mjs set-phase <novel-dir> --phase completed
+```

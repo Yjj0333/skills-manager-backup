@@ -192,7 +192,12 @@ node <skill_dir>/scripts/novel_cli.mjs split-reference <source-file> --out <ref-
    - `constraints.writing`（≤12 条）：正文写作时要维持的机制级约束。
    - `constraints.review`（≤12 条）：Critic 验收时应检查的可观察结果及表层复制风险。
    - **锚定要求**：所有约束必须引用目标作品自身的人物、冲突与开放线索；每条洞察的 `doNotCopy` 必须落实为 `constraints.review` 中的显式审查边界；绝不生成正文，绝不修改账本事实。
-5. **作者审批与过期失效**：
-   - 保存到 `workspace/references/adaptations/<id>.yaml`，初始 `status: proposed`，记录当前来源分析哈希与目标作品权威文件哈希（`authorityFiles`）。
+5. **作者审批、CLI 命令与过期失效**：
+   - 完整模式使用以下确定性命令生成与审批提案（`adapt-proposal` 会**自动剥离** `evidence` 字段；`validate` 会对任何残留 `evidence` 报 `ADAPTATION_EVIDENCE_LEAK` 硬错误）：
+     ```bash
+     node <skill_dir>/scripts/novel_cli.mjs adapt-proposal <novel-dir> --input ./proposal.json [--from N --to M]
+     node <skill_dir>/scripts/novel_cli.mjs approve-adaptation <novel-dir> --id <id> --action approve|reject
+     ```
+   - 保存到 `adaptations/<id>.yaml`，初始 `status: proposed`，记录目标作品权威规划文件哈希（`authorityFiles`：蓝图/总纲、世界观、全书张力曲线与当前卷计划；**不含 `ledger.yaml`**，因为账本每提交一章都会正常更新，不应令已批准提案失效）。
    - 向作者呈现提案并提示其复核原创性（专名、设定与情节组合），**获得作者明确批准后将 `status` 更新为 `approved`**，才会在对应章节范围的规划、写作与验收阶段生效；批准本身不会自动启动写章。
-   - 一旦来源拆书分析或目标作品的蓝图/账本/张力曲线/卷计划发生变化，旧提案自动视为 `stale`（过期），须重新生成并批准。
+   - 一旦 `authorityFiles` 中的规划文件发生变化，批准时或 `assemble-context` 时自动判定为 `stale`（过期），须重新生成并批准。
