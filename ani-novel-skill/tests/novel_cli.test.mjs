@@ -126,7 +126,7 @@ function makeVolumeCurve(chapters = [1, 2, 3]) {
 }
 
 async function seedOpeningNovel(novelDir, mode = "milestone") {
-  const initRes = runCli(["init", novelDir, "--title", "旧仓账本", "--mode", mode]);
+  const initRes = runCli(["init", novelDir, "--title", "旧仓账本", "--layout", "standard", "--mode", mode]);
   assert.equal(initRes.status, 0);
   await writeFile(path.join(novelDir, "book/blueprint.md"), "# 作品蓝图\n\n暂定书名：《旧仓账本》\n核心发动机：资源经营与信息差博弈。\n", "utf8");
   await writeFile(path.join(novelDir, "book/ledger.yaml"), stringifyYaml(VALID_LEDGER), "utf8");
@@ -476,5 +476,198 @@ test("6. split-reference (UTF-8 & GB18030), radar-score, and verify-evidence wor
     assert.equal(geoSys.score, null);
     assert.equal(geoSys.coverage, 0);
     assert.deepEqual(radarRes.json.radar.recommendedInsightIds, ["ins-3", "ins-1", "ins-2"]);
+  });
+});
+
+test("7. Obsidian layout (default) end-to-end: frontmatter chars, timeline/items ledger, [[wikilinks]] sync, frontmatter-stripped TXT export & short scope", async () => {
+  await withTempDir(async (tmp) => {
+    const vaultDir = path.join(tmp, "obsidian-book");
+    // Default layout should be obsidian
+    const initRes = runCli(["init", vaultDir, "--title", "旧仓手记"]);
+    assert.equal(initRes.status, 0);
+    assert.equal(initRes.json.layout, "obsidian");
+
+    await writeFile(path.join(vaultDir, "00_设定/世界观.md"), "---\ntags: [设定, 世界观]\n---\n\n# 世界观\n\n行会结算必须三联单齐备。\n", "utf8");
+    await writeFile(path.join(vaultDir, "01_大纲/总纲.md"), "---\ntags: [大纲, 总纲]\n---\n\n# 总纲\n\n一句话故事：旧仓账房用三联单反杀贪腐管事。\n", "utf8");
+    await writeFile(
+      path.join(vaultDir, "00_设定/人物/林辰.md"),
+      `---\nid: hero\ntags: [人物, 主角]\n别名: 阿辰\n阵营: 旧仓商号\n状态: 承压破局中\n---\n\n${VALID_CHAR}`,
+      "utf8",
+    );
+    await writeFile(path.join(vaultDir, ".ani-novel/ledger.yaml"), stringifyYaml({
+      ...VALID_LEDGER,
+      characters: [{ ...VALID_LEDGER.characters[0], items: ["停摆的旧机械表"], abilities: ["账目速算"] }],
+      timeline: [],
+    }), "utf8");
+    await writeFile(path.join(vaultDir, ".ani-novel/tension-curve.yaml"), stringifyYaml(makeBookCurve()), "utf8");
+    await writeFile(path.join(vaultDir, "01_大纲/第1卷.md"), makeVolumePlan([1, 2, 3]), "utf8");
+    await writeFile(path.join(vaultDir, ".ani-novel/volume-001-tension.yaml"), stringifyYaml(makeVolumeCurve([1, 2, 3])), "utf8");
+
+    const syncRes = runCli(["sync-hashes", vaultDir, "--align-basis", "--confirm-plan"]);
+    assert.equal(syncRes.status, 0);
+    assert.equal(syncRes.json.phase, "writing");
+
+    const valRes = runCli(["validate", vaultDir]);
+    assert.equal(valRes.status, 0);
+    assert.equal(valRes.json.layout, "obsidian");
+
+    // Draft chapter with Obsidian YAML frontmatter + heading
+    const draftPath = path.join(tmp, "obs-ch1.md");
+    const draftText = [
+      "---",
+      "chapter: 1",
+      "volume: 1",
+      "tags: [正文]",
+      "summary: 林辰用底联拆穿扣款手脚，拿到旧仓钥匙。",
+      "---",
+      "",
+      "## 第1章 雨夜旧仓",
+      "",
+      "陈管事把扣款单拍在桌上，右手黄玉扳指磕得木板咚咚响。林辰摩挲着停摆表冠，掏出原始复写底联，当众指出签字破绽，顺利保住旧仓三天并夺回库房钥匙。",
+    ].join("\n");
+    await writeFile(draftPath, draftText, "utf8");
+
+    const criticPath = path.join(tmp, "obs-critic1.json");
+    await writeFile(criticPath, JSON.stringify({
+      verdict: "accepted",
+      summary: "第一章通过",
+      issues: [],
+      continuityDelta: {
+        characterUpdates: [
+          {
+            id: "hero",
+            state: "夺回库房钥匙，获得三天缓冲期",
+            knowledge: ["陈管事私下勾结上游货主"],
+            relationships: ["rival-chen: 公开对立——当众拆穿扣款单"],
+            items: ["停摆的旧机械表", "旧仓库房钥匙"],
+            abilities: ["账目速算", "印泥辨伪"],
+          },
+        ],
+        worldRules: [],
+        threads: [{ id: "thread-002", kind: "mystery", text: "货单背面陌生印章来源", status: "open" }],
+        timelineEvents: [{ time: "第一日深夜", event: "林辰拆穿扣款单并夺回旧仓钥匙", location: "旧仓结算堂" }],
+        changes: ["夺回旧仓钥匙并赢得三天缓冲"],
+      },
+      newCharacterProfiles: [
+        {
+          id: "rival-chen",
+          name: "陈管事",
+          content: "# 陈管事\n\n> 角色 ID：rival-chen\n\n- 叙事功能：前期压迫者\n- 外在目标：吞并旧仓名额\n- 内在需要：守住体面\n- 核心矛盾：贪利怕担责\n- 能力与限制：有签字权但账目有漏洞\n- 外貌与辨识特征：四十出头，微胖圆脸，右手戴黄玉扳指，说话前爱敲桌面\n- 行为与声音：语速慢\n- 秘密与知情边界：勾结上游断供\n- 关系张力：与 [[林辰]] 正面冲突\n- 人物弧检查点：转入阴招\n- 不可漂移项：绝不留书面把柄\n",
+        },
+      ],
+      actualTension: {
+        tension: 62,
+        emotion: { kind: "pressure", intensity: 3 },
+        function: "hook",
+        evidence: ["陈管事把扣款单拍在桌上，右手黄玉扳指磕得木板咚咚响。"],
+        confidence: 0.9,
+      },
+    }), "utf8");
+
+    const commitRes = runCli(["commit-chapter", vaultDir, "--chapter", "1", "--title", "雨夜旧仓", "--text", draftPath, "--critic", criticPath]);
+    assert.equal(commitRes.status, 0);
+    assert.equal(commitRes.json.chapterPath, "02_正文/第001章_雨夜旧仓.md");
+    assert.deepEqual(commitRes.json.createdCharacters, ["00_设定/人物/陈管事.md"]);
+    assert.equal(commitRes.json.syncedObsidianFiles.length, 3);
+
+    // Check auto-prepended frontmatter on new character card
+    const chenCard = await readFile(path.join(vaultDir, "00_设定/人物/陈管事.md"), "utf8");
+    assert.ok(chenCard.startsWith("---\nid: rival-chen\ntags: [人物]"));
+
+    // Check Obsidian ledger markdown contains [[wikilinks]], items, abilities & timeline
+    const charMd = await readFile(path.join(vaultDir, "03_台账/人物状态.md"), "utf8");
+    const timeMd = await readFile(path.join(vaultDir, "03_台账/时间线.md"), "utf8");
+    const threadMd = await readFile(path.join(vaultDir, "03_台账/伏笔.md"), "utf8");
+    assert.ok(charMd.includes("[[林辰]]"));
+    assert.ok(charMd.includes("旧仓库房钥匙"));
+    assert.ok(charMd.includes("印泥辨伪"));
+    assert.ok(timeMd.includes("[[第001章_雨夜旧仓]]"));
+    assert.ok(timeMd.includes("第一日深夜"));
+    assert.ok(threadMd.includes("货单背面陌生印章来源"));
+
+    // Check TXT export strips Obsidian YAML frontmatter cleanly
+    const expRes = runCli(["export-txt", vaultDir]);
+    assert.equal(expRes.status, 0);
+    const exported = await readFile(expRes.json.exportPath, "utf8");
+    assert.ok(!exported.includes("tags: [正文]"));
+    assert.ok(exported.startsWith("## 第1章 雨夜旧仓"));
+
+    // Check short fiction scope allows committing without volume plan/curve
+    const shortDir = path.join(tmp, "obsidian-short");
+    assert.equal(runCli(["init", shortDir, "--title", "雨夜短篇", "--scope", "short"]).status, 0);
+    await writeFile(path.join(shortDir, "01_大纲/总纲.md"), "# 短篇总纲\n\n一句话故事：雨夜拆局。\n", "utf8");
+    await writeFile(path.join(shortDir, ".ani-novel/ledger.yaml"), stringifyYaml(VALID_LEDGER), "utf8");
+    const shortSync = runCli(["sync-hashes", shortDir]);
+    assert.equal(shortSync.status, 0);
+    assert.equal(shortSync.json.phase, "writing");
+    const shortCommit = runCli(["commit-chapter", shortDir, "--chapter", "1", "--title", "终局", "--text", draftPath, "--critic", criticPath]);
+    assert.equal(shortCommit.status, 0);
+    assert.equal(shortCommit.json.nextChapter, 2);
+  });
+});
+
+test("8. check-style detects AI clichés without double-counting, flags 不是…而是… and simile density, and passes clean prose", async () => {
+  await withTempDir(async (tmp) => {
+    const sloppyPath = path.join(tmp, "sloppy.md");
+    const sloppy = [
+      "---",
+      "chapter: 1",
+      "---",
+      "## 第1章 测试",
+      "空气仿佛凝固了。他微微抬眼，嘴角勾起一抹弧度，眼中闪过一丝寒光，缓缓放下茶杯。他知道这不是巧合，而是对手早已设下的圈套。他的眼神像刀子一样冰冷，声音如同寒铁，身形宛如猎豹，背影犹如孤松，脚步好似幽灵。",
+    ].join("\n");
+    await writeFile(sloppyPath, sloppy, "utf8");
+    const bad = runCli(["check-style", sloppyPath]);
+    assert.equal(bad.status, 0);
+    assert.equal(bad.json.passed, false);
+    assert.equal(bad.json.clicheCounts["空气仿佛凝固"], 1);
+    assert.equal(bad.json.clicheCounts["仿佛"], undefined); // no double-count from 空气仿佛凝固
+    assert.equal(bad.json.clicheCounts["嘴角勾起一抹弧度"], 1);
+    assert.equal(bad.json.clicheCounts["嘴角勾起"], undefined); // no double-count
+    assert.equal(bad.json.notButHits, 1);
+    assert.ok(bad.json.similesPer1kChars > 3);
+
+    const cleanPath = path.join(tmp, "clean.md");
+    const clean = "## 第1章 干净正文\n\n雨点砸在铁皮棚上。林辰把三联单拍在柜台，手指按住被涂改的日期栏。陈管事盯着签名看了三秒，伸手去抽账册，被林辰一巴掌按住手腕。装卸工们围到门边，没人吭声。大东家推门进来，先看了看封条，又看向账册右下角的私印。\n";
+    await writeFile(cleanPath, clean, "utf8");
+    const good = runCli(["check-style", cleanPath]);
+    assert.equal(good.status, 0);
+    assert.equal(good.json.passed, true);
+    assert.equal(good.json.clicheHits, 0);
+    assert.equal(good.json.notButHits, 0);
+    assert.equal(good.json.simileCount, 0);
+  });
+});
+
+test("9. sync-obsidian never overwrites handwritten Obsidian notes inside or without sync markers", async () => {
+  await withTempDir(async (tmp) => {
+    const vaultDir = path.join(tmp, "obsidian-preserve");
+    assert.equal(runCli(["init", vaultDir, "--title", "防覆盖测试"]).status, 0);
+    await writeFile(path.join(vaultDir, ".ani-novel/ledger.yaml"), stringifyYaml(VALID_LEDGER), "utf8");
+
+    // Pre-existing user note WITHOUT markers
+    const userNotePath = path.join(vaultDir, "03_台账/伏笔.md");
+    const manualContent = "---\ntags: [我的伏笔笔记]\n---\n\n# 我的手工伏笔备忘\n\n第10章一定要让老周重新出场！\n";
+    await writeFile(userNotePath, manualContent, "utf8");
+
+    const sync1 = runCli(["sync-obsidian", vaultDir]);
+    assert.equal(sync1.status, 0);
+    const after1 = await readFile(userNotePath, "utf8");
+    assert.ok(after1.includes("第10章一定要让老周重新出场！"));
+    assert.ok(after1.includes("<!-- ani-sync:start -->"));
+    assert.ok(after1.includes("旧仓三日违约金期限"));
+
+    // User adds footer notes AFTER sync end marker, then sync runs again with updated ledger
+    await writeFile(userNotePath, `${after1}\n## 作者补充思考\n这里留个反转空间。\n`, "utf8");
+    const updatedLedger = structuredClone(VALID_LEDGER);
+    updatedLedger.openThreads[0].status = "resolved";
+    await writeFile(path.join(vaultDir, ".ani-novel/ledger.yaml"), stringifyYaml(updatedLedger), "utf8");
+
+    const sync2 = runCli(["sync-obsidian", vaultDir]);
+    assert.equal(sync2.status, 0);
+    const after2 = await readFile(userNotePath, "utf8");
+    assert.ok(after2.includes("第10章一定要让老周重新出场！"), "header handwritten note preserved");
+    assert.ok(after2.includes("这里留个反转空间。"), "footer handwritten note preserved");
+    assert.ok(after2.includes("已回收（Resolved）"));
   });
 });

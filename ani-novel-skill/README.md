@@ -1,59 +1,62 @@
 # ani-novel-skill
 
-蒸馏自开源项目 [ani-book-agent](https://github.com/ExplosiveCoderflome/ani-book-agent) 的跨智能体通用中文长篇小说创作与拆书 Skill。
+跨智能体通用的中文长篇/短篇小说创作、Obsidian 知识库管理与长篇拆书 Skill（蒸馏自开源项目 [ani-book-agent](https://github.com/ExplosiveCoderflome/ani-book-agent) 并融合 `novel-writer` 实用写作流与去 AI 味规范）。
 
-它移除了原项目的 Mastra / React / LibSQL / DuckDB 运行时依赖，完整保留了经过领域测试验证的：
+核心特性：
 
-- 选题发动机（5 大发动机、3 候选合同、8 道质量闸门、市场感觉卡与全自动前三章开书授权）
-- 文件即权威体系（`novel-state.yaml`、`book/blueprint.md`、`book/ledger.yaml`、`book/characters/*.md`、双层张力曲线）
-- 卷规划与 5 类确定性张力异常诊断（`flat`、`sustained_pressure`、`weak_climax`、`late_payoff`、`deviation`）
-- 串行章节生产与独立 Critic 验收（9 层上下文组装、防复演守卫、最多 2 次质量重写、原子提交）
-- 目标驱动的项目审查（证据摘录核验）与纯净 TXT 导出
-- 6 步分层长篇拆书流水线、7 大体系 70 维结构雷达与反抄袭机制迁移约束
-- 零外部依赖的 Node.js 校验/提交脚本（`scripts/novel_cli.mjs`），同时兼容纯对话无终端智能体
+- **Obsidian 知识库一等支持（默认布局）**：原生维护 `00_设定/`、`01_大纲/`、`02_正文/`、`03_台账/`，支持 YAML frontmatter、`[[双链]]` 互链与 `<!-- ani-sync:start/end -->` 防覆盖同步块，机器状态收拢于 `.ani-novel/` 不污染图谱；同时 100% 兼容 `--layout standard` 工程目录。
+- **长篇与短篇自适应**：长篇走完整分卷、5–10 章小高潮、张力曲线与独立 Critic 闭环；短篇可跳过分卷与复杂曲线快速成稿。
+- **可控写作与强去 AI 味**：写前先列 3–5 节拍（beats），日常默认每次只写 1 章（2000–3000 字）且不擅自续写；内置高频 AI 套话清单、“不是……而是……”禁令、千字比喻密度检测与重大转折（死亡/CP/结局）征询门禁。
+- **独立 Critic 验收与连续性防幻觉**：9 层上下文组装、防复演守卫、最多 2 次质量重写、账本自动合并人物状态/时间线/伏笔/物品与能力变化、5 类张力异常诊断。
+- **改稿与审查**：改稿先按节奏/人物/逻辑/文风举证诊断再修改；项目审查自动核验摘录剔除幻觉；TXT 导出自动剥离 Obsidian frontmatter。
+- **6 步分层长篇拆书 & 70 维结构雷达 & 反抄袭机制迁移**：剥离原文证据后再适配到目标作品限定章节。
+- **零外部依赖 CLI**：纯 Node.js 20+ ESM 脚本（13 个子命令），无终端时亦可纯 Markdown 闭环运行。
 
 ## 目录结构
 
 ```text
 ani-novel-skill/
-├─ SKILL.md                                     # 总控路由、7 条铁律、双模式与 CLI 速查
+├─ SKILL.md                                     # 总控路由、8 条铁律、双布局与 CLI 速查
 ├─ README.md                                    # 使用说明
 ├─ references/
-│  ├─ 01-discovery-and-market.md                # 选题、市场信号开书、全自动前三章与偏好
-│  ├─ 02-blueprint-ledger-characters.md         # 双蓝图、开书资产、账本与单角色档案
-│  ├─ 03-volume-and-tension.md                  # 卷计划、章节卡、张力曲线与异常诊断
-│  ├─ 04-chapter-production-and-critique.md     # 章节写作、独立 Critic、重写与原子提交
-│  ├─ 05-project-review-and-export.md           # 通用项目审查与纯净 TXT 导出
-│  ├─ 06-deconstruction-and-adaptation.md       # 分层拆书、70 维雷达与机制迁移
-│  └─ 07-file-contracts-and-schemas.md          # 所有 YAML / Markdown / JSON 模板
+│  ├─ 01-discovery-and-market.md                # 立项提问、短/长篇选题、市场感觉卡与全自动前三章
+│  ├─ 02-blueprint-ledger-characters.md         # 世界观、总纲/双蓝图、Obsidian 人物卡与连续性台账
+│  ├─ 03-volume-and-tension.md                  # 分卷大纲、章节卡、高潮节奏与张力曲线诊断
+│  ├─ 04-chapter-production-and-critique.md     # 3–5 节拍、去 AI 味规范、独立 Critic 与原子提交
+│  ├─ 05-project-review-and-export.md           # 改稿协议、证据驱动审查与纯净 TXT 导出
+│  ├─ 06-deconstruction-and-adaptation.md       # 分层拆书、70 维结构雷达与反抄袭机制迁移
+│  ├─ 07-file-contracts-and-schemas.md          # Obsidian & Standard 双布局完整模板
+│  └─ 08-obsidian-vault.md                      # Obsidian 知识库规范、双链约定与防覆盖同步
 ├─ scripts/
-│  ├─ novel_cli.mjs                             # 零依赖 Node.js ESM CLI（11 个子命令）
+│  ├─ novel_cli.mjs                             # 零依赖 Node.js ESM CLI（13 个子命令）
 │  └─ lib/simple-yaml.mjs                       # 零依赖 YAML 解析/序列化器
 └─ tests/
    └─ novel_cli.test.mjs                        # 基于 node:test 的完整自动化测试
 ```
 
-## 使用方式
+## Obsidian 库目录示例（默认布局）
 
-### 1. Coding Agent（Claude Code / Codex / Antigravity / Grok Build / Gemini CLI 等）
-
-通过 Skills Manager 部署后，直接用自然语言提出需求即可触发，例如：
-
-- “我想写一本都市赚钱经营类网文，先帮我出三个开书方向。”
-- “全自动开书：帮我基于‘信息差博弈 + 行业悬疑’原创开书并写完前三章。”
-- “初始化作品目录 `./my-novel`，帮我规划第一卷前 3 章并校验。”
-- “继续写下一章，用独立 Critic 验收后再提交。”
-- “帮我检查第 1–3 章的人物动机和伏笔，先出带原文证据的审查报告。”
-- “把 `./ref.txt` 拆书，输出 70 维结构雷达和 3 条可迁移洞察，再适配到我的下一批 3 章。”
-
-### 2. 纯对话 Agent（无本地文件或终端工具）
-
-将 `SKILL.md` 与当前任务对应的 `references/*.md` 作为系统提示词或知识文件上传即可。Agent 会按相同的模板、质量闸门和验收清单在对话中完成创作与核对。
-
-## 环境要求（仅使用 `scripts/` 时）
-
-- Node.js `20.x` 或更高版本（推荐 `22.18+`），零第三方包依赖。
-- 原生支持 UTF-8 与 GB18030 参考书解码。
+```text
+<你的 Obsidian 小说库>/
+├─ 00_设定/
+│  ├─ 世界观.md
+│  └─ 人物/
+│     └─ 林辰.md                  # frontmatter: id, tags: [人物], 别名, 阵营, 状态 + [[双链]]
+├─ 01_大纲/
+│  ├─ 总纲.md
+│  └─ 第1卷.md
+├─ 02_正文/
+│  └─ 第001章_雨夜旧仓.md
+├─ 03_台账/
+│  ├─ 人物状态.md                 # 自动同步 <!-- ani-sync --> 区块，保留你的手写笔记
+│  ├─ 时间线.md
+│  └─ 伏笔.md
+├─ 04_资料与审查/
+│  ├─ reviews/                    # 项目审查报告（Markdown，可直接在 Obsidian 查阅）
+│  ├─ deconstruction/             # 拆书报告与 70 维雷达
+│  └─ exports/                    # 纯净 TXT 导出
+└─ .ani-novel/                    # 隐藏目录：novel-state.yaml、ledger.yaml、张力曲线 YAML
+```
 
 ## 运行测试
 
@@ -64,19 +67,35 @@ node --test tests/novel_cli.test.mjs
 ## CLI 常用命令
 
 ```bash
-node scripts/novel_cli.mjs init ./my-novel --title "临时书名" --mode milestone
-node scripts/novel_cli.mjs status ./my-novel
-node scripts/novel_cli.mjs validate ./my-novel
-node scripts/novel_cli.mjs sync-hashes ./my-novel --confirm-plan
-node scripts/novel_cli.mjs check-overlap ./my-novel/chapters/chapter-001.md ./draft-002.md
-node scripts/novel_cli.mjs commit-chapter ./my-novel --chapter 2 --text ./draft-002.md --critic ./critic-002.json
-node scripts/novel_cli.mjs diagnose-tension ./my-novel/workspace/analysis/volume-001-tension-actual.yaml --target ./my-novel/volumes/volume-001-tension.yaml
-node scripts/novel_cli.mjs verify-evidence ./my-novel --input ./review-findings.json
-node scripts/novel_cli.mjs split-reference ./ref.txt --out ./ref-out --preset standard --from 1 --to 20
+# 初始化 Obsidian 布局小说库（默认）
+node scripts/novel_cli.mjs init ./my-obsidian-book --title "旧仓账本" --layout obsidian
+
+# 初始化传统标准工程布局
+node scripts/novel_cli.mjs init ./my-std-book --title "旧仓账本" --layout standard
+
+# 状态检查、哈希同步与规划确认
+node scripts/novel_cli.mjs status ./my-obsidian-book
+node scripts/novel_cli.mjs validate ./my-obsidian-book
+node scripts/novel_cli.mjs sync-hashes ./my-obsidian-book --align-basis --confirm-plan
+
+# 写前/验收前防复演与去 AI 味检查
+node scripts/novel_cli.mjs check-overlap ./prev.md ./draft.md
+node scripts/novel_cli.mjs check-style ./draft.md
+
+# 原子提交章节（自动合并台账并同步 03_台账/*.md）
+node scripts/novel_cli.mjs commit-chapter ./my-obsidian-book --chapter 1 --title "雨夜旧仓" --text ./draft.md --critic ./critic.json
+
+# 手动刷新 Obsidian 03_台账/*.md（不覆盖手写笔记）
+node scripts/novel_cli.mjs sync-obsidian ./my-obsidian-book
+
+# 独立张力诊断、证据核验、拆书切分、雷达计分与纯净导出
+node scripts/novel_cli.mjs diagnose-tension ./actual.yaml --target ./volume-tension.yaml
+node scripts/novel_cli.mjs verify-evidence ./my-obsidian-book --input ./findings.json
+node scripts/novel_cli.mjs split-reference ./ref.txt --out ./ref-out --preset standard
 node scripts/novel_cli.mjs radar-score ./observations.json --out ./ref-out/radar.yaml
-node scripts/novel_cli.mjs export-txt ./my-novel
+node scripts/novel_cli.mjs export-txt ./my-obsidian-book
 ```
 
 ## 来源与许可
 
-本 Skill 的创作方法、领域不变量与校验规则蒸馏自 [ani-book-agent](https://github.com/ExplosiveCoderflome/ani-book-agent)（Apache-2.0）。
+融合蒸馏自 [ani-book-agent](https://github.com/ExplosiveCoderflome/ani-book-agent)（Apache-2.0）与实用中文小说创作/Obsidian 工作流。
