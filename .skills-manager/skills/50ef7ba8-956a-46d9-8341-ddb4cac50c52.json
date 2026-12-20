@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "50ef7ba8-956a-46d9-8341-ddb4cac50c52",
+  "path": "ani-novel-skill",
+  "path_key": "ani-novel-skill",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}
