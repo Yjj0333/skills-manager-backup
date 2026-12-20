@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "144c6801-294c-4f30-aa2d-e6f6af0e519b",
+  "path": "ani-market-radar",
+  "path_key": "ani-market-radar",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

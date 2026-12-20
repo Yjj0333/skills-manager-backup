@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "8c61e10b-49f7-49a6-bcfa-6acad377dbea",
+  "path": "ani-novel-router",
+  "path_key": "ani-novel-router",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

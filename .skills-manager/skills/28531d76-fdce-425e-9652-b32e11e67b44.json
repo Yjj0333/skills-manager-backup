@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "28531d76-fdce-425e-9652-b32e11e67b44",
+  "path": "ani-novel-deconstruct",
+  "path_key": "ani-novel-deconstruct",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}
