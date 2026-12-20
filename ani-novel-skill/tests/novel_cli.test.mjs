@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import { parseYaml, stringifyYaml } from "../scripts/lib/simple-yaml.mjs";
 import {
   buildMarketContext,
@@ -1443,4 +1444,35 @@ test("24. Multi-novel Obsidian vault keeps novels isolated at first level and ho
     assert.equal(customScan.status, 0);
     assert.equal(customScan.json.reportDir, path.join(vault2, "市场雷达"));
   });
+});
+
+test("25. renderMarketRadarHtml inline script parses cleanly with zero JS syntax errors", () => {
+  const sampleSnapshot = {
+    schemaVersion: 1,
+    capturedAt: "2026-12-20T14:36:48.543Z",
+    sources: [
+      { id: "fanqie-new", platform: "fanqie", label: "番茄小说 · 新书榜", sourceUrl: "https://fanqienovel.com/rank/1_1", status: "succeeded", itemCount: 1 },
+      { id: "jinjiang-monthly", platform: "jinjiang", label: "晋江文学城 · 月度榜", sourceUrl: "https://m.jjwxc.net/rank/naturalmore/5", status: "succeeded", itemCount: 1 },
+    ],
+    items: [
+      { id: "fq1", sourceId: "fanqie-new", platform: "fanqie", rank: 1, title: "雾港商栈", author: "作者甲", category: "奇幻", sourceUrl: "https://fanqienovel.com/page/1" },
+      { id: "jj1", sourceId: "jinjiang-monthly", platform: "jinjiang", rank: 1, title: "</script><img src=x onerror=alert(1)>", author: "作者乙", sourceUrl: "https://m.jjwxc.net/book2/2" },
+    ],
+  };
+
+  for (const summary of [null, {
+    snapshotCapturedAt: sampleSnapshot.capturedAt,
+    overview: "仅作灵感参考，不是成功保证。",
+    genres: [{ name: "雾城经营", observation: "经营信号", evidence: ["雾港商栈"] }],
+    feelCards: [{ id: "f1", label: "边城经营", prompt: "原创边城经营故事", reason: "公开快照信号" }],
+  }]) {
+    const html = renderMarketRadarHtml(sampleSnapshot, summary);
+    const match = html.match(/<script>([\s\S]*?)<\/script>/);
+    assert.ok(match, "HTML must include an inline <script> block");
+    assert.doesNotThrow(() => new vm.Script(match[1], { filename: "market-radar-inline.js" }));
+    assert.ok(match[1].includes('].join("\\n");'), "Generated JS must use escaped newline literal");
+    assert.ok(html.includes('id="selectAllVisibleBtn"'));
+    assert.ok(html.includes('id="clearAllVisibleBtn"'));
+    assert.ok(html.includes('id="copyModalBackdrop"'));
+  }
 });

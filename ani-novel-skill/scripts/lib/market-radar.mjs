@@ -1211,7 +1211,7 @@ export function renderMarketRadarHtml(snapshot, summary = null) {
   .btn-primary { border: 0; background: var(--accent); color: var(--accent-fg); padding: 10px 18px; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer; }
   .btn-primary:disabled { opacity: .45; cursor: not-allowed; }
   .btn-ghost { border: 1px solid var(--border); background: #fff; color: var(--text); padding: 6px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; }
-  .boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; }
+  .boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 20px; }
   .board { background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
   .board-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--border); }
   .board-head h2 { margin: 0 0 4px; font-size: 16px; }
@@ -1234,7 +1234,11 @@ export function renderMarketRadarHtml(snapshot, summary = null) {
   .insight p { margin: 0; font-size: 13px; color: #475569; line-height: 1.5; }
   .insight small { font-size: 12px; color: var(--muted); }
   .insight-actions { display: flex; gap: 8px; margin-top: auto; flex-wrap: wrap; }
-  .toast { position: fixed; right: 20px; bottom: 20px; background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; display: none; }
+  .toast { position: fixed; right: 20px; bottom: 20px; background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; display: none; z-index: 30; }
+  .copy-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 40; }
+  .copy-modal { background: #fff; border: 1px solid var(--border); border-radius: 14px; max-width: 680px; width: 100%; padding: 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 20px 40px rgba(15, 23, 42, .18); }
+  .copy-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 600; }
+  .copy-modal textarea { width: 100%; min-height: 180px; border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-family: inherit; font-size: 13px; line-height: 1.5; resize: vertical; color: var(--text); }
   .warn { margin: 12px 0; padding: 10px 14px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; font-size: 13px; }
   .empty { text-align: center; padding: 48px 16px; color: var(--muted); }
 </style>
@@ -1255,6 +1259,8 @@ export function renderMarketRadarHtml(snapshot, summary = null) {
   <section class="toolbar">
     <div class="toolbar-left">
       <input type="search" id="searchBox" class="search-input" placeholder="搜索书名 / 作者 / 分类" aria-label="搜索书名、作者或分类" />
+      <button type="button" class="btn-ghost" id="selectAllVisibleBtn">全选当前</button>
+      <button type="button" class="btn-ghost" id="clearAllVisibleBtn">清空已选</button>
       <div class="toolbar-note" id="selectionNote">已选 ${(snapshot.items ?? []).length} 本作品，可在各榜单右上角全选或逐本调整。</div>
     </div>
     <button type="button" class="btn-primary" id="copyAnalysisBtn">✦ 复制 AI 分析指令 (${(snapshot.items ?? []).length} 本)</button>
@@ -1301,6 +1307,15 @@ export function renderMarketRadarHtml(snapshot, summary = null) {
   ${succeededSources.length ? `<main class="boards" id="boards"></main>` : `<div class="empty">当前快照暂无可用榜单数据。</div>`}
 </div>
 <div class="toast" id="toast">已复制到剪贴板</div>
+<div class="copy-modal-backdrop" id="copyModalBackdrop">
+  <div class="copy-modal" role="dialog" aria-modal="true" aria-label="手动复制指令">
+    <div class="copy-modal-head">
+      <span id="copyModalTitle">当前预览环境限制了自动剪贴板，请直接按 Ctrl+C 复制：</span>
+      <button type="button" class="btn-ghost" id="copyModalCloseBtn">关闭</button>
+    </div>
+    <textarea id="copyModalText" readonly></textarea>
+  </div>
+</div>
 <script>
 const DATA = ${safeJsonForScript(payload)};
 const PLATFORM_LABELS = ${safeJsonForScript(PLATFORM_LABELS)};
@@ -1315,18 +1330,45 @@ function showToast(msg) {
   window.__aniToastTimer = setTimeout(() => { el.style.display = "none"; }, 2200);
 }
 
+function openCopyFallback(text, msg) {
+  const backdrop = document.getElementById("copyModalBackdrop");
+  const ta = document.getElementById("copyModalText");
+  const title = document.getElementById("copyModalTitle");
+  if (!backdrop || !ta) return;
+  if (title) title.textContent = (msg ? msg + " — " : "") + "请直接按 Ctrl+C 复制下方指令：";
+  ta.value = text;
+  backdrop.style.display = "flex";
+  ta.focus();
+  ta.select();
+}
+
 async function copyText(text, msg) {
   try {
-    await navigator.clipboard.writeText(text);
-    showToast(msg || "已复制到剪贴板");
-  } catch {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(text);
+      showToast(msg || "已复制到剪贴板");
+      return;
+    }
+  } catch {}
+  let copied = false;
+  try {
     const ta = document.createElement("textarea");
     ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
     document.body.appendChild(ta);
+    ta.focus();
     ta.select();
-    document.execCommand("copy");
+    copied = Boolean(document.execCommand && document.execCommand("copy"));
     ta.remove();
+  } catch {
+    copied = false;
+  }
+  if (copied) {
     showToast(msg || "已复制到剪贴板");
+  } else {
+    openCopyFallback(text, msg);
   }
 }
 
@@ -1423,6 +1465,7 @@ function renderBoards() {
       ext.rel = "noreferrer";
       ext.title = "查看公开来源";
       ext.textContent = "↗";
+      ext.addEventListener("click", (e) => e.stopPropagation());
       row.append(cb, rank, body, ext);
       list.appendChild(row);
     }
@@ -1435,7 +1478,12 @@ document.querySelectorAll("#platformPills .pill[data-platform]").forEach((pill) 
   pill.addEventListener("click", () => {
     const p = pill.dataset.platform;
     if (activePlatforms.has(p)) {
-      if (activePlatforms.size > 1) activePlatforms.delete(p);
+      if (activePlatforms.size > 1) {
+        activePlatforms.delete(p);
+      } else {
+        showToast("至少保留 1 个平台");
+        return;
+      }
     } else {
       activePlatforms.add(p);
     }
@@ -1443,6 +1491,32 @@ document.querySelectorAll("#platformPills .pill[data-platform]").forEach((pill) 
     renderBoards();
     updateSummaryBar();
   });
+});
+
+document.getElementById("selectAllVisibleBtn").addEventListener("click", () => {
+  const q = currentQuery();
+  for (const src of visibleSources()) {
+    for (const it of visibleItemsForSource(src.id, q)) selectedIds.add(it.id);
+  }
+  renderBoards();
+  updateSummaryBar();
+});
+
+document.getElementById("clearAllVisibleBtn").addEventListener("click", () => {
+  const q = currentQuery();
+  for (const src of visibleSources()) {
+    for (const it of visibleItemsForSource(src.id, q)) selectedIds.delete(it.id);
+  }
+  renderBoards();
+  updateSummaryBar();
+});
+
+document.getElementById("copyModalCloseBtn").addEventListener("click", () => {
+  document.getElementById("copyModalBackdrop").style.display = "none";
+});
+
+document.getElementById("copyModalBackdrop").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) e.currentTarget.style.display = "none";
 });
 
 document.getElementById("searchBox").addEventListener("input", () => {
@@ -1465,7 +1539,7 @@ document.getElementById("copyAnalysisBtn").addEventListener("click", () => {
     ...chosen.map((i) => "- [" + (PLATFORM_LABELS[i.platform] || i.platform) + "] #" + i.rank + " 《" + i.title + "》 / " + [i.author || "作者未公开", i.category, i.heatLabel].filter(Boolean).join(" · ")),
     "",
     "CLI 复现筛选参数：--include-ids " + ids,
-  ].join("\n");
+  ].join("\\n");
   copyText(text, "已复制 " + chosen.length + " 本作品的 AI 分析指令");
 });
 
