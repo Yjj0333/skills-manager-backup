@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "6cdfdacb-4dc4-49a6-94ad-7fcc1d746fd6",
+  "path": "video-talkcraft",
+  "path_key": "video-talkcraft",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Vincentwei1021/video-talkcraft",
+    "subpath": null,
+    "branch": null
+  }
+}

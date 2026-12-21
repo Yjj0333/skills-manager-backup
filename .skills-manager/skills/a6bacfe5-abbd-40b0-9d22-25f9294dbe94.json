@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "a6bacfe5-abbd-40b0-9d22-25f9294dbe94",
+  "path": "anything2explainer",
+  "path_key": "anything2explainer",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "http://github.com/Vincentwei1021/anything2explainer",
+    "subpath": null,
+    "branch": null
+  }
+}
