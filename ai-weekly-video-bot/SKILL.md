@@ -1,202 +1,180 @@
 ---
 name: ai-weekly-video-bot
 description: >-
-  编排式 AI 科技周报与深度科普视频流水线，串联本机已安装的 ai-news-skill、video-talkcraft
-  和 anything2explainer。默认模式拉取过去 7 天全球 AI 热点、筛选并核实 3–4 条重磅资讯、生成
-  750–850 字（约 3 分钟）中文口播稿、通过 scripts/tts_generate.py 合成配音（优先本机 Fish
-  Audio，未配置自动回退免费 edge-tts zh-CN-YunxiNeural 原速），再调用 video-talkcraft 完成字级时间戳对齐、
-  Playwright 实拍原网页划重点与 Remotion 1080p 横屏渲染质检；当用户明确说“做深度科普”时切换为深度模式，
-  筛选本周最重磅的 1 个 AI 话题并调用 anything2explainer 生成 3–5 分钟中文黑底 MG 科普视频。
-  支持手动交互模式（默认）与无人值守模式（--auto）。
+  编排式无真人（Faceless）AI 科技周报与深度科普视频自动化流水线，串联本机已安装的 ai-news-skill、
+  humanizer-zh、video-talkcraft、anything2explainer 与 video-shotcraft。默认模式拉取过去 7 天全球 AI 热点
+  （含 HN/GitHub/HF Papers 免 Key 兜底与 21 天跨周去重）、trafilatura 提纯英文原文核实事实、意译口语化并经
+  humanizer-zh 去 AI 味生成 750–850 字（约 3 分钟）中文口播稿，经 scripts/tts_generate.py 按句合成配音
+  并零 ASR 直出字级 timestamps.json/timing.json（Fish Audio / 本地 GPU API / 免费 edge-tts 三级自动回退），
+  再用 Playwright 实拍 2x 原网页长图与 DOM 坐标、采集免署名品牌 Logo 与 B-roll，移交 video-talkcraft 完成
+  1080p 横屏动效渲染质检；当用户明确说“做深度科普”时切换为深度模式，筛选本周 Top 1 AI 话题并调用
+  anything2explainer 生成 3–5 分钟中文黑底 MG 科普视频。支持手动交互（默认）、半自动预备（--stage prep）
+  与全自动无人值守（--auto）三种运行开关。
   Triggers: AI周报, AI科技周报, 本周AI热点视频, 做AI周报, AI周报盘点, 做深度科普, AI深度科普,
-  单事件科普, ai-weekly-video-bot, weekly AI video, --auto.
+  单事件科普, ai-weekly-video-bot, weekly AI video, --auto, --stage prep.
 ---
 
-# ai-weekly-video-bot — AI 周报与深度科普视频编排 Skill
+# ai-weekly-video-bot — 无真人 AI 视频自动化编排 Skill（v2）
 
-本 Skill 是顶层编排器，将本机已安装的三个独立 Skill 串成端到端视频生产流水线：
-- **情报采集**：`ai-news-skill`（拉取过去 7 天新闻、开源项目、社区讨论与 KOL 观点）
-- **周报盘点成片（默认）**：`video-talkcraft`（口播配音 + CPU 字级时间戳 + Playwright 网页长图实拍划重点 + Remotion 1080p 横屏渲染 + 机器闸与独立审片）
-- **单事件深度科普**：`anything2explainer`（3–5 分钟中文黑底 MG 科普视频）
-
----
-
-## 0. 依赖 Skill 定位与输出约定
-
-执行前先按以下优先级解析三个下游 Skill 的根目录（取第一个存在的目录）：
-1. `$HOME/.gemini/config/skills/<skill-name>`（Antigravity 默认部署目录）
-2. `$HOME/.skills-manager/skills/<skill-name>`（Skills Manager 中央仓库）
-3. `$HOME/.claude/skills/<skill-name>` 或 `$HOME/.codex/skills/<skill-name>`
-
-约定当次运行的输出根目录为工作区下的 `output/YYYY-MM-DD/`（以当天本地日期命名，例如 `output/2026-12-21/`）。所有中间稿件、事实来源、音频与成片均归档于此目录。
+本 Skill 面向**不真人口播、无真人出镜（Faceless）且后续挂定时自动化**的视频生产场景，串联本机已安装的五个 Skill 与五支自研工程脚本：
+- **情报与原文提纯**：`ai-news-skill` + `scripts/fetch_news.py`（HN/GitHub/HF Papers 兜底 + 21 天去重 + `trafilatura` 英文正文提取）
+- **译写与去 AI 味**：英文一手资料意译口语化 + `humanizer-zh` 润色
+- **零 ASR 配音与时间戳**：`scripts/tts_generate.py`（Fish Audio → 本地 GPU OpenAI 兼容 TTS → 免费 `edge-tts` 三级自动回退，按句留真实气口并直出 `timestamps.json` / `timing.json`）
+- **无真人动效与视觉证据**：`scripts/capture_webpage.py`（Playwright 2× 长图 + DOM 坐标）+ `scripts/fetch_broll.py`（免署名 Logo / B-roll）→ `video-talkcraft`（周报盘点主线）/ `anything2explainer`（单事件深度科普主线）/ `video-shotcraft`（重磅产品/开源项目展示镜头与 SFX 协同）
 
 ---
 
-## 1. 模式路由与运行开关
+## 0. 依赖定位、Windows 环境约定与前置体检
 
-在开始任何步骤前，先解析用户指令中的**内容模式**与**运行开关**：
+每次正式运行（尤其是定时自动化）前，先跑 3 秒环境自检：
+
+```powershell
+python "<ai-weekly-video-bot根>\scripts\preflight_env.py"
+```
+
+- **下游 Skill 根目录解析顺序**：`$HOME\.gemini\config\skills\<name>` → `$HOME\.skills-manager\skills\<name>` → 工作区 `.agents\skills\<name>`。
+- **Windows Shell 避坑硬规**：本机默认 `bash` 可能指向 WSL（`C:\windows\system32\bash.exe`）。调用 `video-talkcraft` 或 `anything2explainer` 的 `.sh` 脚本时，**必须显式使用 `preflight_env.py` 检出的 Git Bash 路径**（如 `E:\Development\Git\bin\bash.exe`），或在 PowerShell 中用 `New-Item -ItemType Junction` 代替 `ln -s`。
+- **输出归档目录**：统一落盘在工作区 `output/YYYY-MM-DD/`，跨周去重状态库位于 `output/state/history.json`。
+
+---
+
+## 1. 模式路由与三种运行开关
 
 ### 内容模式
-- **默认模式：AI 科技周报盘点**（未特别指定时默认进入）→ 执行第 2 节流程（`ai-news-skill` → `scripts/tts_generate.py` → `video-talkcraft`）。
-- **深度模式：单事件科普**（用户明确提到“做深度科普”“单事件科普”“讲透本周最重磅的一个 AI 话题”等）→ 执行第 3 节流程（`ai-news-skill` → `anything2explainer`）。
+1. **默认模式：AI 科技周报盘点（`video-talkcraft` 无真人证据流）** → 执行第 2 节。
+2. **深度模式：单事件深度科普（`anything2explainer` 黑底 MG 动画）** → 用户明确说「做深度科普」「讲透本周最重磅的 AI 话题」时触发，执行第 3 节。
 
-### 双运行开关
-- **手动交互模式（默认）**：
-  - 周报盘点模式：生成 `script.md` 后**必须暂停**，把全文、预估时长与事实来源发给用户确认，获批后再配音与进入 `video-talkcraft`；在 `video-talkcraft` 内保留首镜样板确认（⑤-1）与渲染节奏询问（⑥-1.5）；成片交付后自动启动并打开 `video-talkcraft` 多轨工作台（`http://localhost:5199/?tracks`）方便人工微调。
-  - 深度科普模式：保留 `anything2explainer` 的 4 个确认点（其中确认点 1 预填「3–5 分钟、中文」供用户确认或调整）。
-- **无人值守模式（用户传入 `--auto` 或明确要求“无人值守/全自动跑完”）**：
-  - 跳过所有人工确认点（文案确认、样板镜确认、渲染节奏询问、科普四确认点）与 workbench 弹窗/浏览器打开操作。
-  - 全程采用默认参数自动跑完（周报模式：1920×1080 横屏、默认自动风格档、整片并行分段渲染 `--all --parallel 4`、1 轮独立审片并修复 P0/P1；深度模式：中文、3–5 分钟、点阵波幕底 `dots`、默认 `edge-tts` 云希原速）。
-  - 完成后必须写入 `output/YYYY-MM-DD/run_summary.md`（模板见第 4 节）。
+### 三种运行开关
+| 开关 | 适用场景 | 行为约定 |
+| :--- | :--- | :--- |
+| **手动交互（默认）** | 日常精细制作 | 写完 `script.md` 暂停确认 → 保留下游样板确认与渲染询问 → 交付后打开 `video-talkcraft` 多轨工作台 `http://localhost:5199/?tracks` |
+| **`--stage prep`（半自动预备）** | **最推荐挂每周定时任务** | 自动跑完「体检 → 抓新闻去重 → 原文提纯核实 → 译写 + `humanizer-zh` 润色 → 配音 + 时间戳 → Playwright 网页长图预采集」，写入 `prep_summary.md` 后暂停，等你审稿听音后再启动渲染 |
+| **`--auto`（全自动无人值守）** | 定时全自动直出成片 | 跳过全部人工确认点与 workbench 弹窗；全程用默认参数跑完渲染、机器闸与 1 轮独立审片，写 `output/YYYY-MM-DD/run_summary.md` 并自动把已播报 URL 写入 `output/state/history.json` |
 
 ---
 
-## 2. 默认模式：AI 科技周报盘点流程
+## 2. 默认模式：AI 科技周报盘点（无真人证据流）
 
-### 步骤 2.1：拉取过去 7 天全球 AI 热点（`ai-news-skill`）
-运行 `ai-news-skill` 的抓取脚本（优先 `uv run`，无需额外安装全局依赖），覆盖全部四个分类（新闻、开源项目、社区讨论、KOL 观点），时间窗设为 7 天（`168` 小时）：
+### 步骤 2.1：多源抓取过去 7 天热点与跨周去重
+使用 `scripts/fetch_news.py`（优先调用 `ai-news-skill`，当触发 429 或条数 `< 10` 时自动补充 Hacker News / GitHub / HuggingFace Daily Papers 免 Key 源，并过滤 `output/state/history.json` 最近 21 天已播报条目）：
 
 ```powershell
 $date = Get-Date -Format "yyyy-MM-dd"
 New-Item -ItemType Directory -Force "output\$date" | Out-Null
-uv run "$env:USERPROFILE\.gemini\config\skills\ai-news-skill\scripts\pulse_fetcher.py" `
+python "<ai-weekly-video-bot根>\scripts\fetch_news.py" `
   --hours 168 `
-  --include-categories "news,opensource,discussion,kol" `
-  --show-short-summary true `
-  --show-long-summary true `
-  --show-link true `
   --language zh `
-  --output-file "output\$date\raw_pulse.json"
+  --out "output\$date\raw_pulse.json"
 ```
 
-> 若遇 `HTTP 429` 限流提示等待几分钟后重试；若未配置 `api_key`（guest 档每类返回 Top 2，合计最多 8 条），足够从中筛选 3–4 条重磅热点，但可在交付时顺带提示用户可通过 `ai-news-skill/config.yaml` 配置 InBrief API Key 提升每类拉取上限。
+### 步骤 2.2：筛选 3–4 条重磅资讯 + 英文正文提纯与事实核查（严禁编造）
+1. 按**行业影响力**与**跨源热度**精选 **3–4 条**最重磅资讯（覆盖模型/产品、高星开源、社区热议或突破论文）。
+2. 对每条原始 URL 调用开源 `trafilatura` 提纯干净正文（去除导航与广告噪音）：
+   ```powershell
+   python "<ai-weekly-video-bot根>\scripts\fetch_news.py" `
+     --extract-url "<原始URL>" `
+     --extract-out "output\$date\extracted_1.md"
+   ```
+   若目标站需要 JS 渲染（如部分单页应用），改用网页浏览工具核实。
+3. 核实发布时间、核心数据、版本名、基准分数与定价，写入 `output/YYYY-MM-DD/sources.md`（每条附原始 URL、已核实事实红线清单、建议截图高亮区域）。**任何未在原文核实的数字与细节一律禁写。**
 
-### 步骤 2.2：筛选 3–4 条重磅资讯并核实原始 URL（严禁编造）
-1. 读取 `output/YYYY-MM-DD/raw_pulse.json`，按**行业影响力**（模型发布、重大架构突破、主流开源爆发、资本/政策节点）与**跨源热度**（多源同时提及或社区高讨论度）精选 **3–4 条**最重磅资讯。
-2. **强制事实核查**：逐条访问原始新闻/项目/公告 URL（使用网页读取、搜索或浏览器工具），核实：
-   - 准确发布时间（确保落在过去 7 天内）
-   - 核心数字、评测指标、版本名、参数规模、定价或开源协议
-   - 关键页面中适合后续 Playwright 实拍划重点的区块（如官方博客发布标题、基准对比表、GitHub README/Release 页）
-3. 将核实结果写入 `output/YYYY-MM-DD/sources.md`（每条包含：标题、原始 URL、发布时间、已核实事实红线清单、建议截图区域）。**任何未在原文核实的数据、基准分数或细节一律禁止写入口播稿。**
+### 步骤 2.3：英译中口语化写稿 + `humanizer-zh` 去 AI 味润色
+1. **意译与口语化（拒绝机翻腔）**：
+   - 将英文一手内容按中文科技博主讲述习惯重组逻辑（先说结论与反差，再讲核心数据与影响），不逐句照搬英文倒装从句；
+   - **保留原英文品牌/模型/框架名**（如 `OpenAI`、`Claude`、`Gemini`、`DeepSeek`、`GitHub`），中文专业术语保持前后一致。
+2. **结构与字数**：
+   - 总字数 **750–850 字**（原速约 **3 分钟**）：**15 秒开场总览（70–85 字）→ 3–4 条逐条拆解（每条 150–190 字）→ 15 秒总结（70–85 字）**，文末附原始新闻 URL。
+3. **`humanizer-zh` 去 AI 味精修（必做）**：
+   - 按本机 `humanizer-zh/SKILL.md` 规则通读删改空泛铺垫、假对比（「不仅…更是…」）、「让我们深入看看」、强凑三段式和伪深度格言，使口播听感自然干脆；
+   - **保护红线**：绝不增删已核实事实、不改确定程度、不把汉字数字改回阿拉伯数字。
+4. **对齐硬规与双文件落盘**：
+   - 正文数字**一律写成汉字**（如「百分之九十八」「两百亿」「零点八秒」），防止字级锚点错位；
+   - 写出 `output/YYYY-MM-DD/script.md`（完整排版 + 文末原始 URL）与 `output/YYYY-MM-DD/script_plain.txt`（纯口播正文，**每行一句，段落之间留一个空行**以触发 0.55s 自然段末气口）。
 
-### 步骤 2.3：生成口播稿 `script.md` 与纯朗读文本 `script_plain.txt`
-在 `output/YYYY-MM-DD/` 下生成两个文件：
+> **【手动交互模式暂停点】**：展示 `script.md` 全文、字数、预估时长与 `sources.md` 后暂停，等用户确认再继续。（`--stage prep` 与 `--auto` 跳过此暂停。）
 
-1. **`output/YYYY-MM-DD/script.md`**：
-   - 总字数控制在 **750–850 字**（原速约 **3 分钟**）。
-   - 固定三段结构：
-     - **15 秒开场总览**（约 70–85 字）：强钩子开场，一句话点出本周最炸裂的趋势并预告 3–4 条看点。
-     - **主体 3–4 条逐条拆解**（每条约 150–190 字）：每条讲清「发生了什么 → 核实过的关键数据/对比 → 对开发者或行业意味着什么」，自然衔接。
-     - **15 秒总结收尾**（约 70–85 字）：串联本周主线给出判断，干脆收束。
-     - **文末参考来源**：列出所有 3–4 条资讯的标题与原始 URL（供存档与溯源，不进入朗读）。
-   - **对齐硬规（匹配 `video-talkcraft`）**：
-     - 口播正文中的数字**一律写成汉字**（例如写「百分之三十五」「两百亿参数」「零点八秒」，不要写 `35%`、`200B`、`0.8s`），避免字级时间戳对齐错位。
-     - 英文产品/模型品牌词保留英文原样（如 `OpenAI`、`Claude`、`DeepSeek`、`GitHub`）。
-     - 每句只承载一个清晰信息点，句式利落、无 AI 腔套话。
-2. **`output/YYYY-MM-DD/script_plain.txt`**：
-   - 仅保留口播正文（移除 Markdown 标题、加粗符号、段落标签与文末 URL 列表），**每行一句**，与 `script.md` 正文逐字一致，直接喂给 TTS 与时间戳对齐脚本。
-
-#### 【人工确认点 #1】
-- **手动交互模式（默认）**：向用户展示 `script.md` 全文、字数统计、预估时长以及 `sources.md` 事实出处，**暂停执行**并等待用户确认（或按意见改稿后同步更新 `script_plain.txt`），确认后再进入步骤 2.4。
-- **无人值守模式（`--auto`）**：跳过暂停，直接进入步骤 2.4。
-
-### 步骤 2.4：生成配音 `voiceover.wav`（`scripts/tts_generate.py`）
-调用本 Skill 自带的独立配音脚本，优先使用本机已配置的 Fish Audio；未配置时自动回退免费 `edge-tts` 的 `zh-CN-YunxiNeural` 原速（`+0%`），并统一经 `ffmpeg` 输出 24kHz 单声道 WAV：
+### 步骤 2.4：按句配音 + 零 ASR 时间戳直出（`scripts/tts_generate.py`）
+直接输出 24kHz 单声道 WAV、与 `video-talkcraft` 同构的 `timestamps.json`、Remotion 逐字锚点 `timing.json` 以及 `.srt` 字幕：
 
 ```powershell
 python "<ai-weekly-video-bot根>\scripts\tts_generate.py" `
   --input "output\$date\script_plain.txt" `
   --output "output\$date\voiceover.wav" `
-  --timestamps-out "output\$date\tts_timestamps.json" `
+  --timestamps-out "output\$date\timestamps.json" `
+  --timing-out "output\$date\timing.json" `
+  --srt-out "output\$date\subtitles.srt" `
   --engine auto `
   --voice zh-CN-YunxiNeural `
   --rate "+0%"
 ```
 
-> 产物校验：确认 `output/YYYY-MM-DD/voiceover.wav` 存在、非空、采样率 `24000 Hz`、单声道 `pcm_s16le`，并记录实际使用的引擎（`fish` 或 `edge`）与音频总时长。
+- **三级引擎优先级**：`Fish Audio`（若配了 `FISH_AUDIO_API_KEY`）→ 本地 GPU OpenAI 兼容 TTS（若配了 `LOCAL_TTS_URL`，如 RTX 4060 本地 CosyVoice2 / IndexTTS-2 / Fish-Speech）→ 免费 `edge-tts`（`zh-CN-YunxiNeural` 原速）。
+- **零 ASR 优势**：`edge-tts` 模式内置 `WordBoundary` 逐字映射并自动注入句间 `0.28s` / 段末 `0.55s` 真实静音气口，**下游 `video-talkcraft` 直接消费 `timestamps.json` 和 `timing.json`，无需安装或运行 767MB 的 CPU ASR 模型**，同时保证转场音效落在干净气口里。
 
-### 步骤 2.5：调用 `video-talkcraft` 完成成片制作与交付
-读取 `<video-talkcraft根>/SKILL.md`，严格按其流程在工作目录（如 `output/YYYY-MM-DD/talkcraft-proj/`）构建并渲染横屏成片：
+### 步骤 2.5：无真人视觉素材自动化采集（网页 2× 长图 + Logo/B-roll）
+无真人出镜成片要彻底告别“讲 PPT 感”，必须先采齐真实网页证据与免署名视觉素材：
 
-1. **开工体检与工程初始化**：
-   - 运行 `<video-talkcraft根>/runtime/check-runtime.sh`（若未初始化则装好共享依赖与无头浏览器），使用 `link-runtime.sh` 接入共享 `node_modules`。
-   - 画幅锁定 **1920×1080 横屏（30fps）**，视觉语言按科技资讯领域从 `design-language.md` §0 派生风格档。
-2. **输入接入与字级时间戳对齐**：
-   - 将 `output/YYYY-MM-DD/voiceover.wav` 复制到工程 `audio/full.wav` 与 `remotion/public/narration.wav`（必须叫 `narration.wav` 以满足工作台多轨契约）。
-   - 将 `output/YYYY-MM-DD/script_plain.txt` 转为工程 `script.json`（`{"sentences": [...]}`）。
-   - 若步骤 2.4 走了 Fish Audio 且已产出合规 `timestamps.json`，直接跑 `make_timing.py`；若走了 `edge-tts` 回退，则跑 `video-talkcraft/scripts/timestamps_cpu.py`（FireRedASR2-CTC 或 `--backend whisper`）→ `make_timing.py` 生成 `remotion/src/timing.json`。
-3. **语义标注与 Playwright 实拍原网页素材**：
-   - 运行 `semantic_annotate.py --init` 完成逐句语义标注。
-   - **原网页实拍划重点**：对照 `sources.md` 中的原始新闻 URL，用 Playwright 采集 **2× 全页长截图 + 同一会话 DOM 实测关键区域坐标 JSON**（落盘 `remotion/public/pages/`），禁止用假 UI mock 代替真实新闻页面；结合 `evidence-scroll-tour`、`stage-keyframe-tour`、`magnifier-detail`、`highlighter-sweep`、`corner-bracket-frame` 等配方卡做网页镜头拍摄与重点标注；同时按 `broll-sources.md` 补足免署名实拍/配图素材，收尾跑 `preflight.py --media-only`。
-4. **SHOTBOOK 分镜、Remotion 实现与质检**：
-   - 编写 `SHOTBOOK.md`（含选卡行、蒙皮行、版式节奏表、音效 cue、未完成清单），跑全量 `preflight.py`。
-   - 按 `video-talkcraft` 拆解契约实现全部镜头并分段渲染（`render_shots.mjs`），跑完六道机器闸（`motion_check`、`sfx_check` solo + mix、`card_lint`、`beat_lint`、`workbench_contract_lint`）以及 1 轮全新上下文独立审片并修复 P0/P1。
-   - 执行两遍线性 `loudnorm`（`I=-15:TP=-1.5:LRA=11`）并复跑 `sfx_check.py --mix`，最终成片输出至 **`output/YYYY-MM-DD/weekly_ai.mp4`**。
-5. **交付收尾（区分开关）**：
-   - **手动交互模式（默认）**：按 `video-talkcraft` ⑧ 链接工程并在 `<video-talkcraft根>/workbench` 启动 `npm run dev`，打开多轨动效工作台 `http://localhost:5199/?tracks` 供用户微调，并向用户汇报成片路径与验收摘要。
-   - **无人值守模式（`--auto`）**：**不启动也不打开** workbench，跳过样板确认与渲染节奏询问（直接 `--all --parallel 4`），完成后写入 `output/YYYY-MM-DD/run_summary.md`。
+1. **原新闻网页 2× 全页长截图 + DOM 实测坐标**：
+   ```powershell
+   python "<ai-weekly-video-bot根>\scripts\capture_webpage.py" `
+     --url "<原始新闻URL>" `
+     --out "output\$date\pages\<slug>"
+   ```
+   每条新闻产出 `page.png`（2560px 宽 2× 图）与 `targets.json`（可见元素 CSS 坐标），供 Remotion 放大镜/荧光笔/滚屏巡游精准吃坐标（严禁目测坐标或用假 UI mock）。
+2. **品牌 SVG Logo 与免署名 B-roll/配图**：
+   ```powershell
+   python "<ai-weekly-video-bot根>\scripts\fetch_broll.py" `
+     --logos "openai,google,github" `
+     --query "artificial intelligence data center" `
+     --limit 2 `
+     --out "output\$date\visuals" `
+     --sources-md "output\$date\sources.md"
+   ```
 
----
+> **【`--stage prep` 结束点】**：若本次传入 `--stage prep`，至此写出 `output/YYYY-MM-DD/prep_summary.md`（列出稿件、音频路径、网页截图与素材清单）并**正常结束**，等待用户审稿后执行渲染。
 
-## 3. 深度模式：单事件深度科普流程（`anything2explainer` 路线）
+### 步骤 2.6：调用 `video-talkcraft` 制作无真人 1080p 横屏成片
+读取 `<video-talkcraft根>/SKILL.md`，在 `output/YYYY-MM-DD/talkcraft-proj/` 构建工程并遵循以下**无真人（Faceless）专规**：
 
-当用户明确说「做深度科普」「本周单事件科普」「用 anything2explainer 讲透本周最重磅 AI 话题」时触发：
-
-### 步骤 3.1：筛出本周最重磅的 1 个 AI 话题
-1. 运行与步骤 2.1 相同的 `ai-news-skill` 命令（`--hours 168`，落盘 `output/YYYY-MM-DD/raw_pulse.json`）。
-2. 从中挑出**技术含金量最高、最具科普价值且本周影响力第一**的 **1 个核心 AI 话题**（例如突破性新模型架构、爆火开源框架、重磅 Agent/推理范式论文）。
-3. 访问原始发布页/论文/仓库 URL 核实核心事实，保存初步选题说明至 `output/YYYY-MM-DD/deep_topic.md`（含选题理由、核心问题、已核实事实与来源 URL）。
-
-### 步骤 3.2：调用 `anything2explainer` 生成 3–5 分钟中文黑底 MG 科普视频
-读取 `<anything2explainer根>/SKILL.md`，严格按其 8 阶段流水线（建项目 → 深度调研 → 解说词与时间轴 → 分镜 → 覆盖层与图元 → 打样 → 并行构建 → 渲染与 QC）执行，工作目录建于 `output/YYYY-MM-DD/explainer-<slug>/`：
-- **默认规格**：语言 `zh`（中文）、目标时长 **3–5 分钟**（约 1100–1400 字、3–4 章）、黑底点阵波幕底（`bg: 'dots'`，用户要求星点时改为 `'stars'`）、配音默认 `edge-tts` `zh-CN-YunxiNeural` 原速（`RATE=+0%`）、带 44px 字幕与底部章节进度条。
-- **双开关行为**：
-  - **手动交互模式（默认）**：保留 `anything2explainer` 的 4 个确认点（时长与语言、解说词定稿、配音确认、前 30 秒样片确认）。
-  - **无人值守模式（`--auto`）**：自动锁定「3–5 分钟中文 + 点阵波幕底 + `edge-tts` 云希原速」，跳过 4 个确认点自动跑完调研、写稿、配音、分镜、并行构建、渲染、QC 修复，并将最终成片复制/导出为 `output/YYYY-MM-DD/deep_explainer.mp4`，同时写入 `output/YYYY-MM-DD/run_summary.md`。
-
----
-
-## 4. 无人值守模式摘要模板（`output/YYYY-MM-DD/run_summary.md`）
-
-启用 `--auto` 时，流程结束后必须在 `output/YYYY-MM-DD/run_summary.md` 写入如下结构化摘要：
-
-```markdown
-# AI Weekly Video Bot 运行摘要（YYYY-MM-DD）
-
-- **运行模式**：周报盘点（video-talkcraft） / 深度科普（anything2explainer）
-- **运行开关**：`--auto`（无人值守）
-- **最终成片**：`output/YYYY-MM-DD/weekly_ai.mp4`（或 `deep_explainer.mp4`）
-- **配音引擎与参数**：`edge-tts (zh-CN-YunxiNeural, +0%, 24kHz mono)` 或 `Fish Audio`
-- **成片规格与时长**：`1920x1080 @ 30fps`，时长 `MM:SS`
-- **入选资讯与核实来源**：
-  1. [标题 1](https://...) — 发布时间 / 一句话核心事实
-  2. ...
-- **质检与闸门结果**：机器闸全过 / 独立审片修复 P0/P1 条数 / 遗留 P2 说明
-- **关键产物路径**：
-  - `output/YYYY-MM-DD/raw_pulse.json`
-  - `output/YYYY-MM-DD/sources.md`
-  - `output/YYYY-MM-DD/script.md`
-  - `output/YYYY-MM-DD/voiceover.wav`
-  - `output/YYYY-MM-DD/weekly_ai.mp4`
-```
+1. **输入直连**：
+   - 将 `voiceover.wav` 拷为 `audio/full.wav` 与 `remotion/public/narration.wav`；
+   - 将 `timestamps.json` 拷入 `audio/timestamps.json`，`timing.json` 拷入 `remotion/src/timing.json`（跳过 `timestamps_cpu.py`）；
+   - 将 `output/YYYY-MM-DD/pages/`、`visuals/` 与 `sources.md` 接入工程 `remotion/public/` 与根目录。
+2. **无真人防 PPT 动效硬规**：
+   - 运行 `preflight.py` 时**不传 `--host`**（无真人跳过人物校验），但**必须过素材对账与版式轮换闸**：
+     - 全片带网页长图 / B-roll / 配图的镜头占比 ≥ 50%；
+     - 每条新闻至少 1 镜用 Playwright 实拍网页长图走「滚（`evidence-scroll-tour`）/ 巡（`stage-keyframe-tour`）/ 放大（`magnifier-detail`）/ 划重点（`highlighter-sweep`、`corner-bracket-frame`）」；
+     - 任何纯文字镜头必须配 **G5 线稿示意图**（`schematic.tsx`），禁止裸堆大字；
+     - 同一张呈现卡不连用 3 镜、全片占比 ≤ 1/3；每镜保底保留 G1 极缓推拉相机 + G3 让位状态机 + 句间气口音效 cue。
+   - **可选协同 `video-shotcraft`**：若某条新闻是重磅新产品/开源项目发布，可借鉴 `<video-shotcraft根>` 的产品页面展示镜头卡与 Freesound 音效选材方法增强开场与产品拆解段质感。
+3. **渲染、三重验收与成片归档**：
+   - `render_shots.mjs` 分段并行渲染（`--all --parallel 4`）→ 跑完六道机器闸（`motion_check`、`sfx_check` solo + mix、`card_lint`、`beat_lint`、`workbench_contract_lint`）→ 1 轮全新上下文独立审片并修复 P0/P1 → 两遍线性 `loudnorm`（`I=-15:TP=-1.5:LRA=11`）→ 输出 **`output/YYYY-MM-DD/weekly_ai.mp4`**。
+   - **回写跨周去重历史**：
+     ```powershell
+     python "<ai-weekly-video-bot根>\scripts\fetch_news.py" --mark-used "<url1>" "<url2>" "<url3>"
+     ```
+4. **收尾区分开关**：
+   - **手动交互模式**：链接工程并启动 `<video-talkcraft根>/workbench`（`npm run dev`），打开 `http://localhost:5199/?tracks`。
+   - **无人值守模式（`--auto`）**：跳过 workbench 启动与弹窗，写入 `output/YYYY-MM-DD/run_summary.md`。
 
 ---
 
-## 5. 独立脚本与快速干跑自检
+## 3. 深度模式：单事件深度科普（`anything2explainer` 黑底 MG 路线）
 
-本 Skill 内置独立配音脚本 [scripts/tts_generate.py](./scripts/tts_generate.py)，可直接单独调用或做环境冒烟测试：
+当用户明确要求「做深度科普」时触发（原生 100% 无真人代码动画，零 B-roll 依赖，全自动最稳）：
 
-```powershell
-# 单句快速测试（自动检测 Fish Audio，未配置则回退免费 edge-tts 并由 ffmpeg 转 24kHz 单声道 WAV）
-python "<ai-weekly-video-bot根>\scripts\tts_generate.py" `
-  --text "欢迎收看本周 AI 科技周报。" `
-  --output "output\dry-run\test_voice.wav"
+1. 运行 `scripts/fetch_news.py --hours 168 --out output/YYYY-MM-DD/raw_pulse.json`，筛选本周技术深度与影响力第 1 的 **1 个核心 AI 话题**；
+2. 用 `scripts/fetch_news.py --extract-url <URL>` 提纯一手论文/官方博客正文核实事实，保存 `output/YYYY-MM-DD/deep_topic.md`；
+3. 读取 `<anything2explainer根>/SKILL.md`，在 `output/YYYY-MM-DD/explainer-<slug>/` 执行完整 8 阶段流程（解说词同样过一遍 `humanizer-zh` 去 AI 味）：
+   - 默认规格：**3–5 分钟中文、黑底点阵波幕底（`bg: 'dots'`）、`edge-tts` `zh-CN-YunxiNeural` 原速（`RATE=+0%`）、44px 字幕与底部章节进度条**；
+   - 手动模式保留 4 个确认点；`--auto` 模式跳过 4 个确认点自动完稿、渲染与两轮 QC；
+   - 成片同步导出至 `output/YYYY-MM-DD/deep_explainer.mp4`，执行 `--mark-used` 记录去重并写入 `run_summary.md`。
 
-# 自定义声音与语速（强制走 edge-tts）
-python "<ai-weekly-video-bot根>\scripts\tts_generate.py" `
-  --input "output\2026-12-21\script_plain.txt" `
-  --output "output\2026-12-21\voiceover.wav" `
-  --engine edge `
-  --voice zh-CN-XiaoxiaoNeural `
-  --rate "+5%"
-```
+---
+
+## 4. 定时自动化与 `run_summary.md` 规范
+
+- 接入 Antigravity 定时自动化（`/automation`）时，推荐两种周更策略：
+  1. **稳妥半自动流（推荐）**：每周日 21:00 触发 `用 ai-weekly-video-bot --stage prep 准备本周 AI 科技周报素材与试听配音`，人工 2 分钟确认后渲染；
+  2. **全自动直出流**：每周日 22:00 触发 `用 ai-weekly-video-bot --auto 全自动生成本周 AI 科技周报视频`（或深度科普 `--auto`）。
+- `--auto` 结束必须写入 `output/YYYY-MM-DD/run_summary.md`，包含：运行模式、成片绝对路径、配音引擎与时长、入选资讯与原始 URL、机器闸与独立审片结论、产物文件清单及是否已写入 `history.json`。
