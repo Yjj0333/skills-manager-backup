@@ -133,10 +133,9 @@ def fetch_primary_ai_news(hours: int, language: str) -> tuple[list[dict], str]:
 
 def fetch_hn_fallback(hours: int) -> list[dict]:
     cutoff = int((dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)).timestamp())
-    query = urllib.parse.quote("AI OR LLM OR OpenAI OR Anthropic OR Gemini OR DeepSeek OR agent")
     url = (
-        f"https://hn.algolia.com/api/v1/search?query={query}"
-        f"&tags=story&numericFilters=created_at_i>{cutoff},points>80&hitsPerPage=10"
+        f"https://hn.algolia.com/api/v1/search?query=AI"
+        f"&tags=story&numericFilters=created_at_i>{cutoff},points>60&hitsPerPage=10"
     )
     data = http_get_json(url)
     hits = data.get("hits", []) if isinstance(data, dict) else []
@@ -227,34 +226,52 @@ def save_history(path: Path, entries: list[dict]) -> None:
 
 
 def extract_clean_article(url: str) -> dict:
-    """Extract clean article text via trafilatura (or lightweight stdlib HTML strip fallback)."""
+    """Extract clean article text via requests + trafilatura (with stdlib fallback)."""
+    html = ""
     text = ""
     title = ""
     date = ""
     method = "trafilatura"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9,zh-CN;q=0.8",
+    }
+    try:
+        import requests
+
+        resp = requests.get(url, headers=headers, timeout=25)
+        resp.raise_for_status()
+        resp.encoding = resp.apparent_encoding or resp.encoding or "utf-8"
+        html = resp.text
+    except Exception:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            html = resp.read().decode("utf-8", errors="replace")
+
     try:
         import trafilatura
 
-        downloaded = trafilatura.fetch_url(url)
-        if downloaded:
-            meta = trafilatura.extract_metadata(downloaded)
+        if html:
+            meta = trafilatura.extract_metadata(html)
             if meta:
                 title = meta.title or ""
                 date = meta.date or ""
-            text = trafilatura.extract(
-                downloaded,
-                include_comments=False,
-                include_tables=True,
-                output_format="markdown",
-            ) or ""
+            text = (
+                trafilatura.extract(
+                    html,
+                    url=url,
+                    include_comments=False,
+                    include_tables=True,
+                    output_format="markdown",
+                )
+                or ""
+            )
     except Exception:
-        method = "urllib-fallback"
+        method = "html-strip-fallback"
 
-    if not text:
-        method = "urllib-fallback"
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            html = resp.read().decode("utf-8", errors="replace")
+    if not text and html:
+        method = "html-strip-fallback"
         m = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
         if m and not title:
             title = re.sub(r"\s+", " ", m.group(1)).strip()

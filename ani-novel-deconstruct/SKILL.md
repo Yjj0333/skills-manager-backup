@@ -29,4 +29,10 @@ description: >-
 | `adapt-proposal <novel-dir> --input <json-or-yaml> [--from N] [--to M]` | 强制剥离原文 `evidence` 并生成机制迁移提案（锁定权威规划哈希） | 向本作迁移机制时 |
 | `approve-adaptation <novel-dir> --id <id> --action approve\|reject` | 审批/拒绝迁移提案，审批后自动供 `ani-novel-writer` 的 `assemble-context` 注入 | 作者复核原创性后 |
 
-> 与 `ani-novel-writer` 协作：审批通过的迁移提案直接落盘在目标小说目录的 `.ani-novel/adaptations/`（或 `workspace/adaptations/`），写章时会自动作为约束注入上下文。详细 6 步清单请先读 [06-deconstruction-and-adaptation.md](./references/06-deconstruction-and-adaptation.md)。
+## 完成后下一步推荐（回复末尾必附 1 行）
+
+- **切分完** → 本 Skill 推进拆解与计分（“按 standard 预设继续拆解并跑 `radar-score`”）
+- **雷达完成** → 本 Skill 生成无证据迁移提案（“把节奏机制做成迁移提案放到《书名》”）
+- **提案审批通过** → **`ani-novel-writer`**（“用已批准的机制约束写《书名》下一章”，写章时自动注入上下文）
+
+细则见 [06-deconstruction-and-adaptation.md](./references/06-deconstruction-and-adaptation.md)。

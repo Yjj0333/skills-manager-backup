@@ -41,7 +41,8 @@ def main() -> int:
     parser.add_argument("--viewport-height", type=int, default=800)
     parser.add_argument("--dpr", type=int, default=2)
     parser.add_argument("--max-scroll", type=int, default=12000, help="Max vertical scroll px during lazy-load sweep")
-    parser.add_argument("--timeout-ms", type=int, default=30000)
+    parser.add_argument("--timeout-ms", type=int, default=45000)
+    parser.add_argument("--proxy", default="", help="Optional proxy URL, e.g. http://127.0.0.1:7890")
     args = parser.parse_args()
 
     try:
@@ -59,19 +60,24 @@ def main() -> int:
     json_path = args.out / "targets.json"
 
     try:
+        launch_kwargs: dict[str, object] = {"headless": True}
+        if args.proxy.strip():
+            launch_kwargs["proxy"] = {"server": args.proxy.strip()}
+
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
+            browser = p.chromium.launch(**launch_kwargs)
             context = browser.new_context(
                 viewport={"width": args.viewport_width, "height": args.viewport_height},
                 device_scale_factor=args.dpr,
                 locale="zh-CN",
             )
             page = context.new_page()
-            page.goto(args.url, wait_until="load", timeout=args.timeout_ms)
-            try:
-                page.wait_for_load_state("networkidle", timeout=12000)
-            except Exception:
-                pass
+            page.goto(args.url, wait_until="domcontentloaded", timeout=args.timeout_ms)
+            for state, ms in (("load", 12000), ("networkidle", 8000)):
+                try:
+                    page.wait_for_load_state(state, timeout=ms)
+                except Exception:
+                    pass
 
             # Dismiss common cookie banners and trigger lazy loading, then neutralize sticky/fixed elements.
             page.evaluate(
