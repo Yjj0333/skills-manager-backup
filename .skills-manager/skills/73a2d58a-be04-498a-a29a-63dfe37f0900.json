@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "73a2d58a-be04-498a-a29a-63dfe37f0900",
+  "path": "ai-weekly-video-bot",
+  "path_key": "ai-weekly-video-bot",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}
