@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { parseYaml, stringifyYaml } from "../scripts/lib/simple-yaml.mjs";
+import { buildModularSkills } from "../scripts/build-skills.mjs";
 import {
   buildMarketContext,
   diagnoseTension,
@@ -1475,4 +1476,69 @@ test("25. renderMarketRadarHtml inline script parses cleanly with zero JS syntax
     assert.ok(html.includes('id="clearAllVisibleBtn"'));
     assert.ok(html.includes('id="copyModalBackdrop"'));
   }
+});
+
+test("26. buildModularSkills produces 4 self-contained skills that run independently in isolated directories", async () => {
+  const buildRes = await buildModularSkills(path.resolve(__dirname, ".."));
+  assert.equal(buildRes.ok, true);
+  assert.equal(buildRes.count, 4);
+
+  const runBin = (scriptPath, args) => {
+    const stdout = execFileSync(process.execPath, [scriptPath, ...args], { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+    return JSON.parse(stdout);
+  };
+
+  await withTempDir(async (tmp) => {
+    const isolatedSkills = path.join(tmp, "deployed-skills");
+    await cp(buildRes.skillsDir, isolatedSkills, { recursive: true });
+
+    // 1) Master router references all 3 specialist skills
+    const routerMd = await readFile(path.join(isolatedSkills, "ani-novel-router", "SKILL.md"), "utf8");
+    assert.ok(routerMd.includes("ani-market-radar"));
+    assert.ok(routerMd.includes("ani-novel-writer"));
+    assert.ok(routerMd.includes("ani-novel-deconstruct"));
+
+    // 2) ani-market-radar works completely standalone in isolated directory
+    const marketRef = await readFile(path.join(isolatedSkills, "ani-market-radar", "references", "09-market-radar.md"), "utf8");
+    assert.ok(!marketRef.includes("scripts/novel_cli.mjs"));
+    assert.ok(marketRef.includes("scripts/market_cli.mjs"));
+
+    const marketCli = path.join(isolatedSkills, "ani-market-radar", "scripts", "market_cli.mjs");
+    const vaultDir = path.join(tmp, "ObsVault");
+    await mkdir(path.join(vaultDir, ".obsidian"), { recursive: true });
+    const impPath = path.join(tmp, "snap.json");
+    await writeFile(impPath, JSON.stringify({
+      items: [
+        { id: "m1", sourceId: "fanqie-new", platform: "fanqie", rank: 1, title: "雾港商栈", author: "作者甲", sourceUrl: "https://fanqienovel.com/page/1" },
+      ],
+    }), "utf8");
+    const scanOut = runBin(marketCli, ["market-scan", vaultDir, "--from-file", impPath, "--html"]);
+    assert.equal(scanOut.ok, true);
+    assert.equal(scanOut.mode, "obsidian-vault");
+    const statusOut = runBin(marketCli, ["market-status", vaultDir]);
+    assert.equal(statusOut.ok, true);
+    assert.equal(statusOut.hasSnapshot, true);
+
+    // 3) ani-novel-writer works completely standalone in isolated directory
+    const writerCli = path.join(isolatedSkills, "ani-novel-writer", "scripts", "novel_cli.mjs");
+    const bookDir = path.join(vaultDir, "雾港商栈");
+    const initOut = runBin(writerCli, ["init", bookDir, "--title", "雾港商栈", "--layout", "obsidian"]);
+    assert.equal(initOut.ok, true);
+    const writerStatus = runBin(writerCli, ["status", bookDir]);
+    assert.equal(writerStatus.ok, true);
+    assert.equal(writerStatus.novel.layout, "obsidian");
+
+    // 4) ani-novel-deconstruct works completely standalone in isolated directory
+    const deconstructRef = await readFile(path.join(isolatedSkills, "ani-novel-deconstruct", "references", "06-deconstruction-and-adaptation.md"), "utf8");
+    assert.ok(!deconstructRef.includes("scripts/novel_cli.mjs"));
+    assert.ok(deconstructRef.includes("scripts/deconstruct_cli.mjs"));
+
+    const deconstructCli = path.join(isolatedSkills, "ani-novel-deconstruct", "scripts", "deconstruct_cli.mjs");
+    const refBook = path.join(tmp, "ref.txt");
+    const padBody = "雨水敲在旧窗棂上，账房先生合上算盘，把青铜钥匙压在账册扉页下面。".repeat(12);
+    await writeFile(refBook, `第一章 雨夜来客\n${padBody}\n\n第二章 暗账\n${padBody}\n\n第三章 旧仓密室\n${padBody}\n`, "utf8");
+    const splitOut = runBin(deconstructCli, ["split-reference", refBook, "--out", path.join(tmp, "split-out")]);
+    assert.equal(splitOut.ok, true);
+    assert.equal(splitOut.totalChapters, 3);
+  });
 });

@@ -72,37 +72,17 @@ description: >-
 - **完整模式（具备文件与终端工具）**：维护库目录，按需调用零依赖脚本 `node <skill_dir>/scripts/novel_cli.mjs <subcommand>`（Node.js 20+，无需 `npm install`）。遇到 `ok: false` 时按 `code` 与 `message` 修正后重试，绝不跳过门禁硬写。
 - **纯对话模式（无终端 / 无文件系统）**：按 `references/01`~`09` 模板在对话中输出资产与正文，写完后执行独立验收轮次并附“本章摘要”和“台账更新”，用文档内人工核对清单替代 CLI 校验。
 
-## 常用 CLI 速查
+## 常用 CLI 分组速查（`node <skill_dir>/scripts/novel_cli.mjs <cmd>`）
 
-| 命令 | 作用 | 典型时机 |
-| --- | --- | --- |
-| `init <dir> --title <书名> [--layout obsidian\|standard] [--scope long\|short] [--mode milestone\|autonomous_opening]` | 初始化作品库目录、模板与 `novel-state.yaml` | 新建作品/接入 Obsidian 库时 |
-| `status <dir>` | 检查布局、进度、外部作者编辑、过期哈希与 `confirmedPlan` | 每次开工/恢复会话时 |
-| `sync-hashes <dir> [--author <rel-path>] [--prev <file>] [--align-basis] [--confirm-plan]` | 同步 SHA-256、锁定作者编辑曲线节点、确认本批规划 | 作者手改笔记后或规划确认时 |
-| `validate <dir>` | 校验账本、角色卡（含 Obsidian frontmatter 与外貌）、曲线、卷覆盖与迁移提案 | 提交设定/大纲/角色后 |
-| `check-overlap <prev-md> <draft-md> [--threshold 0.6]` | 归一化前缀重叠率与 12-gram 复演检测（≥阈值返回 exit 2） | Critic 验收前 |
-| `check-style <draft-md> [--max-similes-per-1k 3] [--extra-cliches 词1,词2]` | 扫描 AI 套话（含情绪告知）、“不是……而是……”、比喻密度、结尾哲理拔高与注水对话标签/长段建议 | Writer 完稿后 / Critic 验收前 |
-| `assemble-context <dir> [--chapter N] [--role writer\|critic] [--brief "..."] [--out <path>]` | 一键组装 9 层权威上下文包（含张力窗口、人物卡、台账、生效迁移约束与最近偏好） | 写单章或独立 Critic 验收前 |
-| `commit-chapter <dir> --chapter <N> --text <draft> --critic <json> [--title <章名>] [--force-unconfirmed]` | 事务式门禁提交（失败自动回滚）+ 写正文 + 合并账本 + 建新角色卡 + 同步 Obsidian 台账与 `00_作品总览.md` | Critic 给出 `accepted` 后 |
-| `advance-volume <dir> [--volume N]` | 推进到下一卷并清空旧卷 `confirmedPlan` | 卷末收束切新卷时 |
-| `set-phase <dir> --phase discovery\|writing\|completed` | 切换作品阶段（`completed` 阻止继续提交正文） | 完结归档或重开修订时 |
-| `pref <dir> (--add --kind choice\|like\|dislike --value "..." [--scope novel\|global] [--excerpt "..."] \| --list [--limit 20] [--scope all\|novel\|global])` | 记录或查询作者偏好信号（最近 200 条） | 记录喜欢/雷点/选择时 |
-| `sync-obsidian <dir>` | 非破坏性同步 `03_台账/*.md` 与根目录 `00_作品总览.md`（仅更新 `ani-sync` 区块） | 手工改完账本或首次同步时 |
-| `stats <dir>` | 统计全书章数、总字数、章均、人物出场、伏笔回收率与张力异常 | 进度复盘时 |
-| `diagnose-tension <actual-yaml> [--target <volume-yaml>]` | 独立运行 5 类张力异常诊断（`flat` 等） | 复盘/卷末体检时 |
-| `verify-evidence <target> --input <json>` | 核验审查摘录或计算拆书原文字符偏移，剔除幻觉摘录 | 输出审查/拆书结论前 |
-| `split-reference <source-file> --out <out-dir> [--pattern <re>] [--preset quick\|standard\|complete] [--from N] [--to M]` | UTF-8/GB18030 解码、ReDoS 安全切分、≤18k 字分批与 Token 估算 | 长篇拆书第 1 步 |
-| `radar-score <observations-json> [--out <radar-yaml>]` | 校验稀疏 70 维观察，计算七大体系加权得分与推荐洞察 | 拆书第 5 步 |
-| `adapt-proposal <dir> --input <json-or-yaml> [--from N] [--to M]` | 强制剥离原文 `evidence` 并生成机制迁移提案（锁定权威规划哈希） | 拆书机制迁移时 |
-| `approve-adaptation <dir> --id <id> --action approve\|reject` | 审批/拒绝机制迁移提案（权威文件已变则标记 `stale`） | 作者复核原创性后 |
-| `export-txt <dir> [--out <path>]` | 按序拼接已提交稳定章节（自动剥离 Obsidian frontmatter）导出纯净 TXT | 作者要求导出正文时 |
-| `market-scan <dir> [--platforms p1,p2] [--sources s1,s2] [--limit 30] [--timeout 15000] [--from-file <path>] [--html] [--in-place]` | 采集番茄/起点/晋江公开榜单元数据并固定写入项目市场雷达目录，归档历史、计算变动并生成报告与交互 HTML | 更新榜单/重新扫榜（阶段一） |
-| `market-status <dir> [--in-place]` | 查看当前项目榜单快照、各榜条数、最新分析是否过期（`summaryCurrent`）与历史数量 | 检查是否需更新或重跑分析时 |
-| `market-history <dir> [--captured-at <iso>] [--in-place]` | 列出历史扫榜快照，或读取指定时间的快照与分析 | 复盘/复用历史榜单时 |
-| `market-context <dir> [--captured-at <iso>] [--preset full\|balanced] [--platforms ...] [--sources ...] [--include-ids ...] [--exclude-ids ...] [--keyword ...] [--category ...] [--top <N>] [--in-place]` | 按平台/榜单/预设/关键词/分类/单本 ID 筛选去重并导出待分析元数据上下文 | 确认范围后开始 AI 分析前（阶段二） |
-| `market-save-summary <dir> --input <json-path> [--captured-at <iso>] [--sources ...] [--selected-ids ...] [--no-strict-evidence] [--html] [--in-place]` | 校验 JSON 结构与证据锚点（剔除幻觉），保存题材观察/感觉卡/开书指令并刷新报告与 HTML | AI 扫榜分析完成后（阶段二） |
-| `market-quickstart <dir> --pick <id\|label\|index> [--mode guided\|autonomous_opening] [--captured-at <iso>] [--record-pref] [--in-place]` | 选取题材信号或感觉卡生成带原创声明的开书提示词，并可选记录到项目偏好文件 | 选定榜单方向准备开书时 |
-| `market-export-html <dir> [--captured-at <iso>] [--out <path>] [--in-place]` | 导出零依赖可交互 HTML 选书与开书方向面板（含过期分析提醒） | 浏览筛选榜单或展示分析结果时 |
+> 详细参数按需在对应 `references/01`~`09` 中查阅，避免一次加载全量参数说明；遇到 `ok: false` 须按 `code` 修正后重试。
+
+- **立项、状态与 Obsidian 同步**：`init`、`status`、`sync-hashes`、`validate`、`sync-obsidian`、`pref`、`advance-volume`、`set-phase`
+- **写章、去 AI 味、独立 Critic 验收与提交**：`assemble-context`、`check-style`、`check-overlap`、`commit-chapter`
+- **复盘、审查与纯净导出**：`stats`、`diagnose-tension`、`verify-evidence`、`export-txt`
+- **长篇拆书与反抄袭迁移**：`split-reference`、`radar-score`、`adapt-proposal`、`approve-adaptation`
+- **热门题材雷达与扫榜分析**：`market-scan`、`market-status`、`market-history`、`market-context`、`market-save-summary`、`market-quickstart`、`market-export-html`
+
+> **按需拆分提示**：若希望进一步节省单次触发 Token 并独立开关能力，仓库 `skills/` 目录下提供已构建好的 4 个模块化 Skill（总路由 `ani-novel-router` + `ani-market-radar` + `ani-novel-writer` + `ani-novel-deconstruct`）。
 
 ## 异常与恢复原则
 
