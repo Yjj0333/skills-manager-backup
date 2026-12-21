@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "09423d6b-df6a-420c-85c6-836526a67796",
+  "path": "ai-news-skill",
+  "path_key": "ai-news-skill",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/frankzch/ai-news-skill",
+    "subpath": null,
+    "branch": null
+  }
+}
