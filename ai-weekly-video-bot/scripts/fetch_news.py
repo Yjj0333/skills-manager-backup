@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Multi-source AI news fetcher, cross-week deduplicator, and clean article extractor.
+"""Multi-source AI news & GitHub high-star showcase fetcher, deduplicator, and extractor (v3).
 
-Primary source:
-  - Installed `ai-news-skill` (`uv run pulse_fetcher.py --hours 168 ...`)
-Free keyless fallback / enrichment sources (used when primary fails, hits HTTP 429,
-or returns fewer than `--min-items`):
-  - Hacker News Algolia API (top AI stories in time window)
-  - GitHub Search API (top starred AI repos pushed recently)
-  - HuggingFace Daily Papers API
+Modes:
+  - `--mode weekly` (default): aggregates `ai-news-skill` + HN / GitHub / HF Papers fallbacks.
+  - `--mode github` (NEW in v3 for 1B pure video-shotcraft showcase): discovers surging
+    high-star AI open-source repositories from the past 7 days (or fetches a specific
+    `--repo owner/name`), enriches each repo with full GitHub metadata (stars, forks,
+    language, license, topics, homepage) AND structured README intelligence (one-line
+    pitch, install CLI commands for Terminal3D, highlight bullets, benchmark flags).
 
 Also provides:
-  - Cross-week deduplication via `output/state/history.json`
-  - Clean English/Chinese webpage body extraction via open-source `trafilatura`
+  - Cross-week deduplication via `output/state/history.json` (`--mark-used`)
+  - Clean webpage body extraction via open-source `trafilatura` (`--extract-url`)
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ import urllib.request
 from pathlib import Path
 
 DEFAULT_HISTORY = Path("output/state/history.json")
-USER_AGENT = "ai-weekly-video-bot/2.0 (+https://github.com/local)"
+USER_AGENT = "ai-weekly-video-bot/3.0 (+https://github.com/local)"
 
 
 def configure_stdio() -> None:
@@ -49,7 +49,6 @@ def normalize_url(url: str) -> str:
     scheme = parsed.scheme.lower() or "https"
     netloc = parsed.netloc.lower().removeprefix("www.")
     path = parsed.path.rstrip("/")
-    # Drop common tracking params
     qs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=False)
     clean_qs = [(k, v) for k, v in qs if not k.lower().startswith(("utm_", "ref", "fbclid", "gclid"))]
     query = urllib.parse.urlencode(clean_qs)
@@ -70,13 +69,32 @@ def find_ai_news_script() -> Path | None:
     return None
 
 
-def http_get_json(url: str, timeout: int = 20) -> object:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="replace"))
+def http_get_text(url: str, headers: dict[str, str] | None = None, timeout: int = 22) -> str:
+    hdrs = {"User-Agent": USER_AGENT}
+    gh_token = (os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN") or "").strip()
+    if gh_token and "api.github.com" in url:
+        hdrs["Authorization"] = f"Bearer {gh_token}"
+    if headers:
+        hdrs.update(headers)
+    try:
+        import requests
+
+        resp = requests.get(url, headers=hdrs, timeout=timeout)
+        resp.raise_for_status()
+        resp.encoding = resp.apparent_encoding or resp.encoding or "utf-8"
+        return resp.text
+    except ImportError:
+        req = urllib.request.Request(url, headers=hdrs)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read().decode("utf-8", errors="replace")
 
 
-def fetch_primary_ai_news(hours: int, language: str) -> tuple[list[dict], str]:
+def http_get_json(url: str, timeout: int = 22) -> object:
+    txt = http_get_text(url, headers={"Accept": "application/json"}, timeout=timeout)
+    return json.loads(txt)
+
+
+def fetch_primary_ai_news(hours: int, language: str, categories: str = "news,opensource,discussion,kol") -> tuple[list[dict], str]:
     script = find_ai_news_script()
     if not script:
         return [], "ai-news-skill script not found"
@@ -84,16 +102,13 @@ def fetch_primary_ai_news(hours: int, language: str) -> tuple[list[dict], str]:
     uv = shutil.which("uv")
     with tempfile.TemporaryDirectory(prefix="pulse-") as tmp:
         out_file = Path(tmp) / "pulse.json"
-        if uv:
-            cmd = [uv, "run", str(script)]
-        else:
-            cmd = [sys.executable, str(script)]
+        cmd = [uv, "run", str(script)] if uv else [sys.executable, str(script)]
         cmd.extend(
             [
                 "--hours",
                 str(hours),
                 "--include-categories",
-                "news,opensource,discussion,kol",
+                categories,
                 "--show-short-summary",
                 "true",
                 "--show-long-summary",
@@ -160,10 +175,10 @@ def fetch_hn_fallback(hours: int) -> list[dict]:
     return items
 
 
-def fetch_github_fallback(hours: int) -> list[dict]:
+def fetch_github_fallback(hours: int, per_page: int = 10) -> list[dict]:
     since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)).strftime("%Y-%m-%d")
     q = urllib.parse.quote(f"topic:ai created:>{since}")
-    url = f"https://api.github.com/search/repositories?q={q}&sort=stars&order=desc&per_page=8"
+    url = f"https://api.github.com/search/repositories?q={q}&sort=stars&order=desc&per_page={per_page}"
     data = http_get_json(url)
     repos = data.get("items", []) if isinstance(data, dict) else []
     items = []
@@ -180,6 +195,7 @@ def fetch_github_fallback(hours: int) -> list[dict]:
                 "published_at": r.get("created_at", ""),
                 "importance_score": min(95, 65 + stars // 300),
                 "provider": "github-fallback",
+                "_raw_repo": r,
             }
         )
     return items
@@ -208,6 +224,245 @@ def fetch_hf_papers_fallback() -> list[dict]:
             }
         )
     return items
+
+
+def parse_github_owner_repo(url_or_slug: str) -> tuple[str, str] | None:
+    s = url_or_slug.strip().rstrip("/")
+    if re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", s):
+        owner, repo = s.split("/", 1)
+        return owner, repo
+    m = re.search(r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)", s, re.I)
+    if m:
+        owner, repo = m.group(1), m.group(2).removesuffix(".git")
+        if owner.lower() not in ("topics", "trending", "orgs", "marketplace", "sponsors"):
+            return owner, repo
+    return None
+
+
+def parse_readme_intelligence(readme: str) -> dict:
+    """Extract CLI commands, highlight bullets, one-line pitch, and benchmark signal from README."""
+    clean = re.sub(r"<!--.*?-->", "", readme, flags=re.S)
+    # Strip HTML badge tags on top lines
+    no_html = re.sub(r"<[^>]+>", " ", clean)
+    paragraphs = [
+        ln.strip()
+        for ln in no_html.splitlines()
+        if ln.strip()
+        and not ln.strip().startswith(("#", "!", "[!", "|", "```", "---", ">"))
+        and len(ln.strip()) >= 24
+    ]
+    pitch = re.sub(r"\s+", " ", paragraphs[0])[:220] if paragraphs else ""
+
+    # Extract shell/install commands from fenced code blocks for Terminal3D
+    cmd_prefixes = (
+        "pip install",
+        "uv ",
+        "uvx ",
+        "npx ",
+        "npm i",
+        "npm install",
+        "pnpm ",
+        "bun ",
+        "cargo install",
+        "brew install",
+        "docker run",
+        "docker compose",
+        "git clone",
+        "curl ",
+        "irm ",
+        "python ",
+    )
+    install_cmds: list[str] = []
+    for block in re.findall(r"```(?:bash|sh|zsh|shell|powershell|ps1|console)?\s*\n(.*?)```", clean, flags=re.S | re.I):
+        for raw_ln in block.splitlines():
+            ln = raw_ln.strip().lstrip("$> ").strip()
+            if not ln or ln.startswith("#"):
+                continue
+            if any(ln.lower().startswith(p) for p in cmd_prefixes) and ln not in install_cmds:
+                install_cmds.append(ln[:140])
+            if len(install_cmds) >= 5:
+                break
+        if len(install_cmds) >= 5:
+            break
+
+    # Extract concise feature bullets
+    bullets: list[str] = []
+    for ln in clean.splitlines():
+        m = re.match(r"^\s*[-*]\s+(.+)$", ln)
+        if not m:
+            continue
+        b = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", m.group(1)).strip()
+        b = re.sub(r"[`*_]+", "", b).strip()
+        if 14 <= len(b) <= 130 and not b.lower().startswith(("table of contents", "license", "contributing")):
+            bullets.append(b)
+        if len(bullets) >= 6:
+            break
+
+    has_benchmark = bool(
+        re.search(r"\b(benchmark|leaderboard|sota|accuracy|pass@\d|latency|throughput|xbow|swe-bench)\b", clean, re.I)
+    )
+    return {
+        "pitch": pitch,
+        "install_commands": install_cmds,
+        "highlights": bullets,
+        "has_benchmark": has_benchmark,
+        "readme_excerpt": clean[:6000],
+    }
+
+
+def enrich_github_repo(owner: str, repo: str, cached_meta: dict | None = None) -> dict:
+    meta = cached_meta
+    if not meta or "stargazers_count" not in meta:
+        meta = http_get_json(f"https://api.github.com/repos/{owner}/{repo}")
+    assert isinstance(meta, dict)
+    branch = meta.get("default_branch") or "main"
+
+    readme = ""
+    for url, hdr in (
+        (f"https://api.github.com/repos/{owner}/{repo}/readme", {"Accept": "application/vnd.github.raw+json"}),
+        (f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/README.md", None),
+    ):
+        try:
+            readme = http_get_text(url, headers=hdr, timeout=18)
+            if readme.strip():
+                break
+        except Exception:
+            continue
+
+    intel = parse_readme_intelligence(readme) if readme else {
+        "pitch": meta.get("description") or "",
+        "install_commands": [],
+        "highlights": [],
+        "has_benchmark": False,
+        "readme_excerpt": "",
+    }
+    stars = int(meta.get("stargazers_count") or 0)
+    forks = int(meta.get("forks_count") or 0)
+    lic_obj = meta.get("license") or {}
+    lic = lic_obj.get("spdx_id") if isinstance(lic_obj, dict) else ""
+
+    # Compute Shotcraft 1B promo suitability score (stars + install CLI + benchmark + highlights)
+    promo_score = (
+        min(65, stars // 250 + 35)
+        + (12 if intel["install_commands"] else 0)
+        + (10 if intel["has_benchmark"] else 0)
+        + min(13, len(intel["highlights"]) * 3)
+    )
+    return {
+        "full_name": f"{owner}/{repo}",
+        "owner": owner,
+        "repo": repo,
+        "url": meta.get("html_url") or f"https://github.com/{owner}/{repo}",
+        "description": meta.get("description") or intel["pitch"],
+        "stars": stars,
+        "forks": forks,
+        "language": meta.get("language") or "Unknown",
+        "license": lic or "Open Source",
+        "topics": meta.get("topics") or [],
+        "homepage": meta.get("homepage") or "",
+        "created_at": meta.get("created_at") or "",
+        "pushed_at": meta.get("pushed_at") or "",
+        "promo_score": promo_score,
+        **intel,
+    }
+
+
+def run_github_mode(args: argparse.Namespace) -> int:
+    cutoff_date = dt.date.today() - dt.timedelta(days=args.dedup_days)
+    recent_used = set()
+    for row in load_history(args.history):
+        try:
+            d = dt.date.fromisoformat(row.get("used_at", "1970-01-01"))
+        except ValueError:
+            continue
+        if d >= cutoff_date:
+            recent_used.add(row.get("norm_url") or normalize_url(row.get("url", "")))
+
+    candidates_map: dict[str, tuple[str, str, dict | None]] = {}
+    status_log: dict[str, str] = {}
+
+    if args.repo:
+        parsed = parse_github_owner_repo(args.repo)
+        if not parsed:
+            print(f"[GITHUB] ERROR: invalid --repo '{args.repo}' (expected owner/repo or GitHub URL)", file=sys.stderr)
+            return 1
+        candidates_map[f"{parsed[0]}/{parsed[1]}".lower()] = (parsed[0], parsed[1], None)
+        status_log["explicit_repo"] = f"{parsed[0]}/{parsed[1]}"
+    else:
+        # 1. ai-news-skill opensource items
+        primary_items, p_stat = fetch_primary_ai_news(args.hours, args.language, categories="opensource")
+        status_log["ai-news-skill-opensource"] = p_stat
+        for it in primary_items:
+            parsed = parse_github_owner_repo(it.get("url", ""))
+            if parsed:
+                key = f"{parsed[0]}/{parsed[1]}".lower()
+                candidates_map.setdefault(key, (parsed[0], parsed[1], None))
+
+        # 2. GitHub Search: newly created high-star AI repos + recently pushed surging AI/agent/llm repos
+        since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=args.hours)).strftime("%Y-%m-%d")
+        queries = [
+            ("github-new-ai", f"topic:ai created:>{since}"),
+            ("github-new-agent", f"agent OR llm in:name,description,readme created:>{since} stars:>120"),
+        ]
+        for label, raw_q in queries:
+            try:
+                q = urllib.parse.quote(raw_q)
+                url = f"https://api.github.com/search/repositories?q={q}&sort=stars&order=desc&per_page=8"
+                data = http_get_json(url)
+                repos = data.get("items", []) if isinstance(data, dict) else []
+                status_log[label] = f"ok (count={len(repos)})"
+                for r in repos:
+                    fn = r.get("full_name", "")
+                    if "/" in fn:
+                        ow, rp = fn.split("/", 1)
+                        candidates_map.setdefault(fn.lower(), (ow, rp, r))
+            except Exception as exc:
+                status_log[label] = f"error ({type(exc).__name__}: {exc})"
+
+    enriched: list[dict] = []
+    skipped_history = 0
+    # Prioritize candidates by cached star count if available before README enrichment
+    ordered = sorted(
+        candidates_map.values(),
+        key=lambda item: int((item[2] or {}).get("stargazers_count") or 999999),
+        reverse=True,
+    )
+    for owner, repo, cached in ordered:
+        nu = normalize_url(f"https://github.com/{owner}/{repo}")
+        if not args.repo and nu in recent_used:
+            skipped_history += 1
+            continue
+        try:
+            info = enrich_github_repo(owner, repo, cached)
+            info["norm_url"] = nu
+            enriched.append(info)
+        except Exception as exc:
+            status_log[f"enrich:{owner}/{repo}"] = f"error ({exc})"
+        if len(enriched) >= args.top_repos:
+            break
+
+    enriched.sort(key=lambda r: (r["promo_score"], r["stars"]), reverse=True)
+    payload = {
+        "mode": "github",
+        "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "hours": args.hours,
+        "sources_status": status_log,
+        "skipped_recent_history": skipped_history,
+        "count": len(enriched),
+        "repositories": enriched,
+    }
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"[GITHUB] OK count={len(enriched)} skipped_history={skipped_history} -> {args.out.resolve()}")
+        for r in enriched[:5]:
+            print(
+                f"  * {r['full_name']} (⭐ {r['stars']:,} | {r['language']} | score={r['promo_score']} | "
+                f"cmds={len(r['install_commands'])} | bench={r['has_benchmark']})"
+            )
+    else:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0 if enriched else 1
 
 
 def load_history(path: Path) -> list[dict]:
@@ -292,7 +547,10 @@ def extract_clean_article(url: str) -> dict:
 
 def main() -> int:
     configure_stdio()
-    parser = argparse.ArgumentParser(description="Multi-source AI news aggregator + deduplicator + extractor.")
+    parser = argparse.ArgumentParser(description="Multi-source AI news & GitHub high-star showcase fetcher (v3).")
+    parser.add_argument("--mode", choices=["weekly", "github"], default="weekly", help="weekly news or github high-star repos")
+    parser.add_argument("--repo", default="", help="Specific owner/repo or GitHub URL (for --mode github)")
+    parser.add_argument("--top-repos", type=int, default=6, help="Max enriched repos to output in --mode github")
     parser.add_argument("--hours", type=int, default=168, help="Lookback window in hours (default: 168 = 7 days)")
     parser.add_argument("--language", choices=["zh", "en"], default="zh")
     parser.add_argument("--min-items", type=int, default=10, help="Trigger keyless fallbacks when primary < min-items")
@@ -305,7 +563,6 @@ def main() -> int:
     parser.add_argument("--extract-out", type=Path, default=None, help="Save extracted article markdown/JSON to path")
     args = parser.parse_args()
 
-    # Mode A: mark URLs as used in history
     if args.mark_used:
         entries = load_history(args.history)
         existing = {normalize_url(e.get("url", "")) for e in entries}
@@ -321,7 +578,6 @@ def main() -> int:
         print(f"[NEWS] Recorded {added} URL(s) into {args.history} (total={len(entries)})")
         return 0
 
-    # Mode B: extract clean text from one source URL
     if args.extract_url:
         try:
             result = extract_clean_article(args.extract_url)
@@ -340,7 +596,9 @@ def main() -> int:
             print(f"[EXTRACT] ERROR: {exc}", file=sys.stderr)
             return 1
 
-    # Mode C: aggregate weekly news + deduplicate
+    if args.mode == "github" or args.repo:
+        return run_github_mode(args)
+
     status_log: dict[str, str] = {}
     items, primary_status = fetch_primary_ai_news(args.hours, args.language)
     status_log["ai-news-skill"] = primary_status
@@ -353,12 +611,13 @@ def main() -> int:
         ):
             try:
                 extra = fn()
+                for row in extra:
+                    row.pop("_raw_repo", None)
                 items.extend(extra)
                 status_log[name] = f"ok (count={len(extra)})"
             except Exception as exc:
                 status_log[name] = f"error ({type(exc).__name__}: {exc})"
 
-    # Filter cross-week history + intra-run duplicates
     cutoff_date = dt.date.today() - dt.timedelta(days=args.dedup_days)
     recent_used = set()
     for row in load_history(args.history):
@@ -385,6 +644,7 @@ def main() -> int:
 
     deduped.sort(key=lambda x: float(x.get("importance_score", 0)), reverse=True)
     payload = {
+        "mode": "weekly",
         "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         "hours": args.hours,
         "sources_status": status_log,

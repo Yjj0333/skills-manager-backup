@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -113,20 +113,12 @@ const renderExportPlugin = (): Plugin => {
             // 而机器本地素材（dh/sfx/full.wav…）全是符号链接——渲染前先解引用同步成
             // 真实文件目录，再用 --public-dir 指过去。cardpreviews/cardthumbs 仅 UI 用，排除。
             const renderPublic = path.join(root, ".render-public");
-            const rsync = spawn(
-              "rsync",
-              ["-aL", "--delete", "--exclude=cardpreviews", "--exclude=cardthumbs", "public/", `${renderPublic}/`],
-              { cwd: root },
-            );
-            rsync.stderr.on("data", onChunk);
-            rsync.on("close", (rc) => {
-              if (rc !== 0) {
-                dropProps();
-                job.status = "error";
-                job.lastLine = `素材同步失败（rsync 退出码 ${rc}）：${job.lastLine}`;
-                return;
-              }
-              const bin = path.join(root, "node_modules", ".bin", "remotion");
+            const startRemotionRender = () => {
+              const tStart = Date.now();
+              let totalFrames = 0;
+              const isWin = process.platform === "win32";
+              const bin = path.join(root, "node_modules", ".bin", isWin ? "remotion.cmd" : "remotion");
+              const concurrency = Math.max(1, Number(process.env.WB_CONCURRENCY || 4));
               const child = spawn(
                 bin,
                 [
@@ -136,23 +128,112 @@ const renderExportPlugin = (): Plugin => {
                   output,
                   `--props=${propsFile}`,
                   `--public-dir=${renderPublic}`,
+                  "--gl=angle",
+                  `--concurrency=${concurrency}`,
                   ...codecArgs,
                 ],
-                { cwd: root },
+                { cwd: root, shell: isWin },
               );
-              child.stdout.on("data", onChunk);
+              child.stdout.on("data", (buf: Buffer) => {
+                const text = buf.toString();
+                const m = [...text.matchAll(/(\d+)\/(\d+)/g)].pop();
+                if (m && Number(m[2]) > 0) totalFrames = Number(m[2]);
+                onChunk(buf);
+              });
               child.stderr.on("data", onChunk);
+              child.on("error", (err) => {
+                dropProps();
+                job.status = "error";
+                job.lastLine = `启动 Remotion 失败：${err.message}`;
+              });
               child.on("close", (code) => {
                 dropProps(); // Remotion CLI 启动时已读完 props，成功失败都不再需要
                 job.status = code === 0 ? "done" : "error";
-                if (code === 0) job.progress = 1;
-                else {
+                if (code === 0) {
+                  job.progress = 1;
+                  const elapsed = Math.max(0.1, (Date.now() - tStart) / 1000);
+                  const avgFps = totalFrames > 0 ? ` · ${(totalFrames / elapsed).toFixed(1)} fps` : "";
+                  job.lastLine = `导出完成（${elapsed.toFixed(1)}s${avgFps} · ANGLE GPU ×${concurrency}）`;
+                } else {
                   // 把最有信息量的错误行顶到 UI（否则 lastLine 常是堆栈尾行）
                   const err = job.logTail.find((l) => l.includes("Error"));
                   if (err) job.lastLine = err;
                 }
               });
-            });
+            };
+
+            const syncDirIncremental = (srcDir: string, dstDir: string, skipTop = false) => {
+              mkdirSync(dstDir, { recursive: true });
+              const srcEntries = existsSync(srcDir) ? readdirSync(srcDir) : [];
+              const keep = new Set<string>();
+              for (const name of srcEntries) {
+                if (skipTop && (name === "cardpreviews" || name === "cardthumbs")) continue;
+                keep.add(name);
+                const sPath = path.join(srcDir, name);
+                const dPath = path.join(dstDir, name);
+                let sStat;
+                try {
+                  sStat = statSync(sPath); // dereferences symlink/junction
+                } catch {
+                  continue;
+                }
+                if (sStat.isDirectory()) {
+                  syncDirIncremental(sPath, dPath, false);
+                } else if (sStat.isFile()) {
+                  let same = false;
+                  if (existsSync(dPath)) {
+                    try {
+                      const dStat = statSync(dPath);
+                      same = dStat.isFile() && dStat.size === sStat.size && Math.abs(dStat.mtimeMs - sStat.mtimeMs) < 2000;
+                    } catch {
+                      same = false;
+                    }
+                  }
+                  if (!same) {
+                    cpSync(sPath, dPath, { dereference: true, force: true, preserveTimestamps: true });
+                  }
+                }
+              }
+              if (existsSync(dstDir)) {
+                for (const existing of readdirSync(dstDir)) {
+                  if (!keep.has(existing)) {
+                    rmSync(path.join(dstDir, existing), { recursive: true, force: true });
+                  }
+                }
+              }
+            };
+
+            if (process.platform === "win32") {
+              try {
+                syncDirIncremental(path.join(root, "public"), renderPublic, true);
+                startRemotionRender();
+              } catch (err) {
+                dropProps();
+                job.status = "error";
+                job.lastLine = `素材同步失败：${err instanceof Error ? err.message : String(err)}`;
+              }
+            } else {
+              const rsync = spawn(
+                "rsync",
+                ["-aL", "--delete", "--exclude=cardpreviews", "--exclude=cardthumbs", "public/", `${renderPublic}/`],
+                { cwd: root },
+              );
+              rsync.stderr.on("data", onChunk);
+              rsync.on("error", (err) => {
+                dropProps();
+                job.status = "error";
+                job.lastLine = `素材同步失败（rsync 不可用）：${err.message}`;
+              });
+              rsync.on("close", (rc) => {
+                if (rc !== 0) {
+                  dropProps();
+                  job.status = "error";
+                  job.lastLine = `素材同步失败（rsync 退出码 ${rc}）：${job.lastLine}`;
+                  return;
+                }
+                startRemotionRender();
+              });
+            }
             send(200, { id });
           });
           return;
@@ -165,9 +246,11 @@ const renderExportPlugin = (): Plugin => {
           send(404, { error: "任务不存在" });
           return;
         }
-        // POST /api/export/:id/reveal —— Finder 里显示成片
+        // POST /api/export/:id/reveal —— Finder / Explorer 里显示成片
         if (req.method === "POST" && m![2]) {
-          if (process.platform === "darwin") spawn("open", ["-R", path.join(root, job.output)]);
+          const absOut = path.join(root, job.output);
+          if (process.platform === "darwin") spawn("open", ["-R", absOut]);
+          else if (process.platform === "win32") spawn("explorer", [`/select,${absOut}`]);
           send(200, { ok: true });
           return;
         }
@@ -231,7 +314,13 @@ const pipelinePlugin = (projectRoot: string | null, remotionDir: string | null):
       ].map((p) => path.join(projectRoot, p)).filter((p) => existsSync(p));
       server.watcher.add(watch);
       server.watcher.on("all", (_ev, file) => {
-        if (file.startsWith(projectRoot + path.sep) && !file.includes(`${path.sep}node_modules${path.sep}`)) schedule();
+        if (
+          file.startsWith(projectRoot + path.sep) &&
+          !file.includes(`${path.sep}node_modules${path.sep}`) &&
+          !file.includes(".rendering.")
+        ) {
+          schedule();
+        }
       });
       // 兜底轮询：只在有人看着（SSE 已连）时跑，且只有状态变了才推
       const poll = setInterval(() => {
@@ -346,6 +435,7 @@ const pipelinePlugin = (projectRoot: string | null, remotionDir: string | null):
       if (sub === "/reveal" && req.method === "POST") {
         const abs = insideRoot(url.searchParams.get("p") ?? "");
         if (abs && process.platform === "darwin") spawn("open", ["-R", abs]);
+        else if (abs && process.platform === "win32") spawn("explorer", [`/select,${abs}`]);
         send(res, abs ? 200 : 400, { ok: !!abs });
         return;
       }
@@ -384,6 +474,10 @@ export default defineConfig({
     port: 5199,
     // 实时看板：agent 半成品代码常态化，报错不盖整页（角落提示 + 上一版继续显示；见 src/pipeline/store.ts）
     hmr: { overlay: false },
+    // 忽略渲染期临时目录与中间文件，防止 Windows EBUSY 文件锁异常与高频刷新
+    watch: {
+      ignored: ["**/.render-public/**", "**/exports/**", "**/*.rendering.*"],
+    },
     // 接入工程按真实路径解析后位于本目录之外：显式放行其工程根（默认只放行 workspace root，
     // 而 Vite 不把 .git 当 workspace 标记，仓库根也要显式列上——tplcards → ../template/cards）
     fs: { allow: [root, path.resolve(root, ".."), ...(kb.projectRoot ? [kb.projectRoot] : [])] },
