@@ -43,3 +43,9 @@ description: >-
 - **卷推进 / 复盘 / 导出**：`advance-volume`、`set-phase`、`stats`、`diagnose-tension`、`verify-evidence`、`export-txt`
 
 （具体参数与异常恢复细则按路由表在对应 `references/*.md` 中查阅；遇到 `ok: false` 必须按 `code` 修正后重试，绝不跳过门禁。）
+
+## 完成后下一步推荐（回复末尾必附 1 行）
+
+- **空白立项 / 缺题材方向** → **`ani-market-radar`**（如：“更新榜单，帮我看看热门题材”）
+- **想学参考书结构 / 卡节奏** → **`ani-novel-deconstruct`**（如：“拆解《参考书.txt》并提炼机制提案”）
+- **立项 / 大纲 / 写完 1 章** → 本 Skill 下一步（“确认大纲并写第 1 章” / “继续写下一章” / 卷末“推进到第 N 卷”或“审查前 N 章 / 导出 TXT”）

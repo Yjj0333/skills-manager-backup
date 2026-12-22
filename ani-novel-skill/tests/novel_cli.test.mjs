@@ -1492,11 +1492,24 @@ test("26. buildModularSkills produces 4 self-contained skills that run independe
     const isolatedSkills = path.join(tmp, "deployed-skills");
     await cp(buildRes.skillsDir, isolatedSkills, { recursive: true });
 
-    // 1) Master router references all 3 specialist skills
+    // 1) Master router references all 3 specialist skills & handoff rule
     const routerMd = await readFile(path.join(isolatedSkills, "ani-novel-router", "SKILL.md"), "utf8");
     assert.ok(routerMd.includes("ani-market-radar"));
     assert.ok(routerMd.includes("ani-novel-writer"));
     assert.ok(routerMd.includes("ani-novel-deconstruct"));
+    assert.ok(routerMd.includes("收尾推荐原则"));
+
+    // All 3 specialist skills include mandatory next-step recommendation rules
+    const marketSkillMd = await readFile(path.join(isolatedSkills, "ani-market-radar", "SKILL.md"), "utf8");
+    assert.ok(marketSkillMd.includes("完成后下一步推荐"));
+    assert.ok(marketSkillMd.includes("ani-novel-writer"));
+    const writerSkillMd = await readFile(path.join(isolatedSkills, "ani-novel-writer", "SKILL.md"), "utf8");
+    assert.ok(writerSkillMd.includes("完成后下一步推荐"));
+    assert.ok(writerSkillMd.includes("ani-market-radar"));
+    assert.ok(writerSkillMd.includes("ani-novel-deconstruct"));
+    const deconstructSkillMd = await readFile(path.join(isolatedSkills, "ani-novel-deconstruct", "SKILL.md"), "utf8");
+    assert.ok(deconstructSkillMd.includes("完成后下一步推荐"));
+    assert.ok(deconstructSkillMd.includes("ani-novel-writer"));
 
     // 2) ani-market-radar works completely standalone in isolated directory
     const marketRef = await readFile(path.join(isolatedSkills, "ani-market-radar", "references", "09-market-radar.md"), "utf8");
