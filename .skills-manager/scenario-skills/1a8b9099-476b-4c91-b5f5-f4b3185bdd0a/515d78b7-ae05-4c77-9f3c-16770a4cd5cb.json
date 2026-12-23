@@ -16,6 +16,6 @@
     "github_copilot": true,
     "opencode": true,
     "qoder": true,
-    "workbuddy": false
+    "workbuddy": true
   }
 }
