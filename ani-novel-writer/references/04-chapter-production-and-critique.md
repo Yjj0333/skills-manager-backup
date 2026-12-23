@@ -59,6 +59,16 @@ node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role criti
 9. **严禁复演上一章**：从上一章结尾之后推进，不复制、不改写、不重演上一章段落和事件。
 10. **纯净正文格式**：落盘章节正文以 `## 第N章 标题` 开头，正文前后**绝不加**解释、beats、字数统计或创作说明；Obsidian 模式下顶部可保留简洁 YAML frontmatter（且正文内不插 `[[双链]]` 破坏语感，除非作者明确要求）。
 
+### Step B2（可选）：调用导入的去 AI 味 Skill 做草稿级润色
+
+仅当作者明确点名某个已导入的去 AI 味 Skill，或 Writer 自检后认为仍有成簇 AI 味需二次润色时执行。它属于写作辅助，不是验收门禁：
+
+1. **路由**：默认 `de-AI-writing`；轻量省 Token 用 `humanizer-zh-3`；需要完整范例用 `humanizer-zh-2`。`good-writing`（厚段长句评论体）与 `my-writing`（专栏评论体）**禁用于网文正文**；`Author-written` 仅在作者明确要求且章节对白较少时使用。
+2. **输入合同**：传给该 Skill 的应只有本章正文（含 `## 第N章 标题`，以及可选的顶部 frontmatter），并明确要求：`只修表达层的 AI 模板痕迹；保留章名、分节结构、frontmatter、情节事实、人物姓名/称呼/外貌设定、对白信息与数字；不增删情节，不输出解释、摘要或改写说明。`
+3. **输出合同**：只接收纯净章节文本；若返回解释、摘要、对比或 Markdown 代码围栏，先剥离并只保留正文。若该 Skill 改动了情节事实、对白信息或章节结构，弃用其输出并回到 Writer 原稿。
+4. **优先级**：本文件红线与 `check-style` 口径 > 导入 Skill 的通用规则 > 一般文风偏好。外部 Skill 的“人类区间”不得用来解释超预算的套话或超密度比喻；`check-style` 的 warnings 仍须按第四节处理。
+5. **复检**：润色稿先重跑 `check-overlap` 与 `check-style`，再进入独立 Critic；不得因调用外部 Skill 跳过任何门禁或 `commit-chapter`。
+
 ## 四、独立 Critic 验收协议
 
 ### 1. 隔离执行与前置确定性检查
@@ -73,6 +83,7 @@ node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role criti
   - `check-overlap`：归一化**前缀重叠率**或 **12 字片段包含率**任一 `>= 0.6` 时判 `blocked`，**严禁 `accepted`**，强制判定 `repair` 或 `replan`（`shingleOverlap` 用于抓复制上一章中后段的整段复演）。
   - `check-style` 区分**硬红线 `warnings`**（高辨识度套话模板、弱模板词超出预算、“不是……而是……”≥2 处、比喻/比拟超出余量、结尾哲理/顿悟句，触发 `passed: false`）与**写作建议 `advisories`**（注水对话标签 ≥4 次、单段 > 250 字砖块段，不阻断 `passed`）。
   - **判定口径**：`passed: false` 时 Critic **不得直接 `accepted`**，须按 warnings 逐条给出修法并判 `repair`（若问题源于章节目标或结构则判 `replan`）；唯一例外是确属人物台词的结尾句或必要的反讽引用，Critic 可保留，但须在 `issues` 中附原文与理由，且全章最多保留 1 处。`advisories` 仅作局部润色参考，由 Critic 结合语境决定是否处理。
+  - **门禁参数治理**：`check-overlap --threshold`（默认 0.6）与 `check-style --max-similes-per-1k`（默认 3）只允许在需要更严格时调低，严禁调高以绕过红线；`commit-chapter --force-unconfirmed` 仅限作者明确知情的故障恢复场景，并须在交付中披露跳过原因与警告。任何旁路参数都不得表述为“已通过门禁”。
 
 ### 2. 三态裁决与检查清单
 
@@ -92,13 +103,13 @@ node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role criti
 
 ### 4. 新角色建档（`newCharacterProfiles`）与实际张力（`actualTension`）
 
-- 引入会持续影响后续剧情且尚无档案的新角色时，在 `newCharacterProfiles` 中创建独立档案（Obsidian 布局同时含 `name` 或从 `# 角色名` 提取文件名，并自动附带 YAML frontmatter）。**外貌必须从最终正文提取，正文漏写则判 `repair` 先补齐最小必要外貌细节**。
+- 引入会持续影响后续剧情且尚无档案的新角色时，在 `newCharacterProfiles` 中创建独立档案（单章最多 5 份；Obsidian 布局同时含 `name` 或从 `# 角色名` 提取文件名，并自动附带 YAML frontmatter）。**外貌必须从最终正文提取，正文漏写则判 `repair` 先补齐最小必要外貌细节**。
 - 无论裁决为何，均基于最终正文输出 `actualTension`（`tension`、`emotion`、`function`、1–5 条逐字短摘录 `evidence`、`confidence`）；无法在正文定位时置信度确定性压低至 `<= 0.35`。**严禁加入道德化或平台尺度说教**。
 
 ## 五、质量重写循环（最多 2 次）
 
 ```text
-3–5 Beats → Writer 正稿 → 预检(check-overlap + check-style，未过先由 Writer 修到通过) → 独立 Critic
+3–5 Beats → Writer 正稿 →[可选：导入去 AI 味 Skill 草稿级润色并重跑预检]→ 预检(check-overlap + check-style，未过先由 Writer 修到通过) → 独立 Critic
   ├─ accepted → 原子提交 + 同步 Obsidian 台账 + 输出摘要与台账更新
   └─ repair / replan（未满 2 次）→ 保留上下文 + 上轮 Critic 证据重写 → 重新独立验收
         └─ 第 2 次重写仍未通过 → 立即停止，保留此前稳定章节，报告证据与卡点

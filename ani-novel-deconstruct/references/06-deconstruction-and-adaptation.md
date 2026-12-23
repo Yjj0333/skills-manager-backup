@@ -183,7 +183,7 @@ node <skill_dir>/scripts/deconstruct_cli.mjs split-reference <source-file> --out
 
 当作者要把拆书洞察应用到自己的作品时，严格按以下协议执行：
 
-1. **前置条件**：目标作品必须已经完成 `book/blueprint.md` 与 `book/ledger.yaml`。
+1. **前置条件**：目标作品必须已经完成蓝图/总纲（Obsidian: `01_大纲/总纲.md` + `00_设定/世界观.md`；Standard: `book/blueprint.md`）与连续性账本（Obsidian: `.ani-novel/ledger.yaml`；Standard: `book/ledger.yaml`）。
 2. **选取洞察并剥离证据**：作者选择 **1–3 条**推荐洞察（不重复）。在送入适配规划前，**必须彻底移除每条洞察的 `evidence` 字段**，只保留 `id`、`title`、`mechanism`、`fitFor`、`doNotCopy`、`adaptationHint`。
 3. **限定作用范围**：`scope.fromChapter >= nextChapter`，单份提案最多覆盖 **20 章**（默认从 `nextChapter` 起覆盖 **3 章**）。
 4. **生成适配提案**：仅基于目标作品蓝图、连续性账本与已剥离证据的机制摘要，输出结构化提案：
@@ -198,6 +198,6 @@ node <skill_dir>/scripts/deconstruct_cli.mjs split-reference <source-file> --out
      node <skill_dir>/scripts/deconstruct_cli.mjs adapt-proposal <novel-dir> --input ./proposal.json [--from N --to M]
      node <skill_dir>/scripts/deconstruct_cli.mjs approve-adaptation <novel-dir> --id <id> --action approve|reject
      ```
-   - 保存到 `adaptations/<id>.yaml`，初始 `status: proposed`，记录目标作品权威规划文件哈希（`authorityFiles`：蓝图/总纲、世界观、全书张力曲线与当前卷计划；**不含 `ledger.yaml`**，因为账本每提交一章都会正常更新，不应令已批准提案失效）。
+   - 保存到当前布局的提案目录（Obsidian: `.ani-novel/adaptations/<id>.yaml`；Standard: `workspace/references/adaptations/<id>.yaml`），初始 `status: proposed`，记录目标作品权威规划文件哈希（`authorityFiles`：蓝图/总纲、世界观、全书张力曲线与当前卷计划；**不含 `ledger.yaml`**，因为账本每提交一章都会正常更新，不应令已批准提案失效）。
    - 向作者呈现提案并提示其复核原创性（专名、设定与情节组合），**获得作者明确批准后将 `status` 更新为 `approved`**，才会在对应章节范围的规划、写作与验收阶段生效；批准本身不会自动启动写章。
    - 一旦 `authorityFiles` 中的规划文件发生变化，批准时或 `assemble-context` 时自动判定为 `stale`（过期），须重新生成并批准。

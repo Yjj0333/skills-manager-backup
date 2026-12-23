@@ -24,9 +24,9 @@
 
 1. **确定待审文件范围**：
    - 若作者指定精确文件路径 → 仅审指定路径。
-   - 若作者指定章节范围（如第 1–5 章）→ 选择 `chapters/chapter-NNN.md` 区间。
-   - 若作者审查全书 → 读取非内部文本文件（排除 `exports/`、`workspace/reviews/`、`workspace/proposals/`）。
-2. **权威约束打包**：读取 `book/blueprint.md`、`book/ledger.yaml` 与 `volumes/` 作为对照权威（单文件超过 12,000 字时可保留头 5,000 字 + 尾 7,000 字并标注中间省略）。
+   - 若作者指定章节范围（如第 1–5 章）→ 按当前布局选择章节文件区间（Obsidian: `02_正文/第NNN章*.md`；Standard: `chapters/chapter-NNN.md`）。
+   - 若作者审查全书 → 读取非内部文本文件（Obsidian 排除 `04_资料与审查/exports/` 与 `.ani-novel/`；Standard 排除 `exports/`、`workspace/reviews/`、`workspace/proposals/`、`workspace/references/`）。
+2. **权威约束打包**：读取当前布局的蓝图/总纲（Obsidian: `01_大纲/总纲.md` + `00_设定/世界观.md`；Standard: `book/blueprint.md`）、账本（Obsidian: `.ani-novel/ledger.yaml`；Standard: `book/ledger.yaml`）与卷计划（Obsidian: `01_大纲/`；Standard: `volumes/`）作为对照权威（单文件超过 12,000 字时可保留头 5,000 字 + 尾 7,000 字并标注中间省略）。
 3. **分批审查**：将待审文件按每批不超过约 **24,000 字符**分批送审（优先交给独立只读 Critic 子智能体），每批产出结构化 JSON：
    ```json
    {
@@ -53,7 +53,7 @@
      ```
    - 纯对话模式必须逐条回读引用的原文片段，无法逐字核对的摘录直接删除，不纳入报告。
 
-## 三、审查报告格式（`workspace/reviews/review-<id>.md`）
+## 三、审查报告格式（Obsidian: `04_资料与审查/reviews/review-<id>.md` / Standard: `workspace/reviews/review-<id>.md`）
 
 ```markdown
 # 项目审查报告

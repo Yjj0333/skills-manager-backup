@@ -82,7 +82,7 @@
 
 ### 1. 市场信号提炼（基于公开榜单元数据）
 
-> 完整两步式扫榜入项目（更新榜单 → 写入当前项目市场雷达目录 → 确认范围 → 独立只读分析与证据校验 → 选卡开书并记录偏好）见 [09-market-radar.md](./09-market-radar.md)（CLI 子命令：`market-scan`、`market-status`、`market-context`、`market-save-summary`、`market-quickstart`、`market-history`、`market-export-html`）。
+> 完整两步式扫榜入项目（更新榜单 → 写入当前项目市场雷达目录 → 确认范围 → 独立只读分析与证据校验 → 选卡开书并记录偏好）见 `ani-market-radar` Skill 的 [09-market-radar.md](../../ani-market-radar/references/09-market-radar.md)（由 `ani-market-radar/scripts/market_cli.mjs` 提供同名子命令：`market-scan`、`market-status`、`market-context`、`market-save-summary`、`market-quickstart`、`market-history`、`market-export-html`；`novel_cli.mjs` 亦内置同名命令）。
 
 当作者提供或要求整理公开榜单（如番茄阅读榜/新书榜、起点新书榜/畅销榜、晋江月度榜/新晋作者榜的公开元数据——**严禁抓取作品正文**）时：
 

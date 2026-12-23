@@ -24,7 +24,7 @@ description: >-
 | 命令 | 作用 | 时机 |
 | --- | --- | --- |
 | `split-reference <source-file> --out <out-dir> [--pattern <re>] [--preset quick\|standard\|complete] [--from N] [--to M]` | UTF-8/GB18030 解码、ReDoS 安全分章、≤18k 字分批与 Token 估算 | 拆书第 1 步 |
-| `verify-evidence <source-or-dir> --input <json>` | 核验原文摘录并计算精确字符偏移，剔除幻觉摘录 | 输出拆书报告前 |
+| `verify-evidence <source-or-dir> --input <json-or-yaml>` | 核验原文摘录并计算精确字符偏移，剔除幻觉摘录 | 输出拆书报告前 |
 | `radar-score <observations-json> [--out <radar-yaml>]` | 校验稀疏 70 维观察，计算七大体系加权得分与推荐洞察 | 拆书第 5 步 |
 | `adapt-proposal <novel-dir> --input <json-or-yaml> [--from N] [--to M]` | 强制剥离原文 `evidence` 并生成机制迁移提案（锁定权威规划哈希） | 向本作迁移机制时 |
 | `approve-adaptation <novel-dir> --id <id> --action approve\|reject` | 审批/拒绝迁移提案，审批后自动供 `ani-novel-writer` 的 `assemble-context` 注入 | 作者复核原创性后 |

@@ -45,9 +45,9 @@ node <skill_dir>/scripts/novel_cli.mjs sync-obsidian <novel-dir> # 仅 Obsidian 
 
 通过后，`novel-state.yaml` 的 `phase` 从 `discovery` 进入 `writing`（修改已有设定、总纲、角色卡或账本均须先读取现有内容并经作者明确批准）。
 
-## 三、连续性账本（`book/ledger.yaml`）严苛合同
+## 三、连续性账本（Obsidian: `.ani-novel/ledger.yaml` / Standard: `book/ledger.yaml`）严苛合同
 
-`book/ledger.yaml` 是“**截至最新稳定章节已经发生并成立的事实**”的唯一权威。严禁增加 `book`、`phase`、`openQuestions` 等未定义顶层字段；严禁把计划中的人物弧转折、背叛、死亡或秘密揭露提前写入账本。
+`ledger.yaml`（默认 Obsidian 为 `.ani-novel/ledger.yaml`，Standard 为 `book/ledger.yaml`）是“**截至最新稳定章节已经发生并成立的事实**”的唯一权威。严禁增加 `book`、`phase`、`openQuestions` 等未定义顶层字段；严禁把计划中的人物弧转折、背叛、死亡或秘密揭露提前写入账本。
 
 ```yaml
 version: 1
@@ -133,7 +133,7 @@ aliases: [别名]
 
 > **强制外貌校验规则**：`外貌与辨识特征` 必须具体、可观察、可直接进入正文（至少 4 字），**绝不能留空或填写 `暂无`、`未知`、`待补充`、`待确认`、`待作者确认`、`未设定`**。新手输入不足时直接给出明确具象默认方案，不把问卷丢给作者。
 
-## 五、全书目标张力曲线（`book/tension-curve.yaml`）
+## 五、全书目标张力曲线（Obsidian: `.ani-novel/tension-curve.yaml` / Standard: `book/tension-curve.yaml`）
 
 全书张力曲线是作者确认的宏观情绪与节奏方向（不是正文评分）。曲线必须有积累、释放、转折与真正高峰，不要把“全程高压”误当精彩。
 
@@ -142,7 +142,7 @@ aliases: [别名]
 - `schemaVersion: 1`，`kind: book`，`points` 数量 2–60，节点 `id` 不可重复。
 - `points[0].progress` 必须为 `0`，末节点 `progress` 必须为 `100`，中间节点严格递增。
 - `tension`：0–100 整数；`emotion.intensity`：1–5 整数；`source`：`ai`（新建）或 `author`；新建时 `locked: false`。
-- `basis.blueprintSha256`：对应 `book/blueprint.md` 的 64 位 SHA-256（可用 `sync-hashes` 自动对齐）；`calibration` 初始为 `status: aligned`、`reasons: []`。
+- `basis.blueprintSha256`：对应蓝图/总纲文件（Obsidian: `01_大纲/总纲.md`；Standard: `book/blueprint.md`）的 64 位 SHA-256（可用 `sync-hashes` 自动对齐）；`calibration` 初始为 `status: aligned`、`reasons: []`。
 
 ### 合法枚举表
 

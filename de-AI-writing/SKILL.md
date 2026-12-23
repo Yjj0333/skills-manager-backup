@@ -8,7 +8,7 @@ allowed-tools:
   - AskUserQuestion
 metadata:
   version: "2.2"
-  trigger: 去AI味、像人写的、humanize、unslop、保留原意改写、中文润色、结构保真翻译、检查中文稿 AI 痕迹、小说去AI味
+  trigger: 去AI味、像人写的、humanize、unslop、保留原意改写、中文润色、结构保真翻译、检查中文稿 AI 痕迹、项目外小说片段去AI味
 ---
 
 # de-AI-writing

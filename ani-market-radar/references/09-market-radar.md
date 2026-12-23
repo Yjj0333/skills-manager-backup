@@ -133,6 +133,7 @@ node <skill_dir>/scripts/market_cli.mjs market-save-summary <project-dir> --inpu
 - 若返回 `INVALID_SUMMARY_JSON`、`INVALID_SUMMARY_SCHEMA` 或 `MARKET_EVIDENCE_NOT_FOUND`：
   - **自动执行最多 1 次格式/证据修复重试**（把具体 `code` 与 `details` 反馈给分析角色重新生成纯 JSON 并再次校验）。
   - 第 1 次修复仍未通过 → **立即停止**，不落盘残缺/幻觉报告，向作者报告具体校验卡点。
+- **门禁参数治理**：`--no-strict-evidence` 仅限作者明确知情并接受“证据未逐条校验”的离线应急场景，默认严禁使用；若使用，必须把返回的 `warnings` 原样展示并说明哪些证据未核验，不得表述为已通过证据门禁。
 - 若分析的是历史快照（加 `--captured-at <iso>`），CLI 只更新对应 `history/<ts>/summary.yaml`，**绝不覆盖**最新快照的 `genre-summary.yaml`。
 
 #### 4. 向作者呈现结果并衔接选卡开书
@@ -147,7 +148,7 @@ node <skill_dir>/scripts/market_cli.mjs market-quickstart <project-dir> --pick 1
 node <skill_dir>/scripts/market_cli.mjs market-quickstart <project-dir> --pick feel:growth --mode autonomous_opening --record-pref
 ```
 
-取得 `picked.prompt` 后，转交 [01-discovery-and-market.md](./01-discovery-and-market.md)：
+取得 `picked.prompt` 后，转交 `ani-novel-writer` Skill 的 [01-discovery-and-market.md](../../ani-novel-writer/references/01-discovery-and-market.md)：
 - **快速开书（`guided`）**：直接输出 3 个差异明显的原创故事候选，等作者选择。
 - **全自动前三章开书（`autonomous_opening`）**：内部择优建齐开书资产并完成第 1–3 章后立即停止、切回 `milestone`。
 

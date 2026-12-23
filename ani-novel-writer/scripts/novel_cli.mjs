@@ -4,6 +4,7 @@
 
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -1021,7 +1022,16 @@ async function main() {
   process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
 }
 
-const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+function isEntryModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(path.resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+const isDirectRun = isEntryModule();
 if (isDirectRun) {
   main().catch((err) => {
     const code = err instanceof CliError || err instanceof MarketRadarError ? err.code : (err instanceof RangeError ? "INVALID_CAPTURED_AT" : "CLI_ERROR");

@@ -2,6 +2,7 @@
 // Zero-dependency Deconstruction & Adaptation CLI (ani-novel-deconstruct). Requires Node.js 20+.
 
 import { readFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CliError, parseFlags, parseJsonOrYaml } from "./lib/common.mjs";
@@ -72,7 +73,16 @@ async function main() {
   process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
 }
 
-const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+function isEntryModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(path.resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+const isDirectRun = isEntryModule();
 if (isDirectRun) {
   main().catch((err) => {
     const code = err instanceof CliError ? err.code : "CLI_ERROR";

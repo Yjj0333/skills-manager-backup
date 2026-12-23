@@ -49,7 +49,7 @@
 - 保留写作发挥空间，**不要预写全部场景台词**。
 - 使用角色档案确定人物弧检查点，使用账本确定当前真实状态。
 
-## 三、分卷目标张力曲线（`volumes/volume-NNN-tension.yaml`）
+## 三、分卷目标张力曲线（Obsidian: `.ani-novel/volume-NNN-tension.yaml` / Standard: `volumes/volume-NNN-tension.yaml`）
 
 同一次规划必须为范围内每一章生成对应的张力节点，参考全书曲线设计峰谷：
 
@@ -76,6 +76,7 @@
   node <skill_dir>/scripts/novel_cli.mjs validate <novel-dir>
   node <skill_dir>/scripts/novel_cli.mjs sync-hashes <novel-dir> --confirm-plan
   ```
+  > 应急旁路：`commit-chapter --force-unconfirmed` 仅限作者明确知情并口头确认的故障恢复场景，必须在交付中说明跳过原因与警告；日常写作不得使用，见 [04-chapter-production-and-critique.md](./04-chapter-production-and-critique.md)。
 - **过期失效规则**：一旦以下四个权威文件之一发生内容变更（SHA-256 变化），已有的 `confirmedPlan` 自动失效，写章前必须重新确认或重新校准曲线：
   1. `book/blueprint.md`
   2. `book/tension-curve.yaml`
@@ -85,7 +86,7 @@
 
 ## 六、五类确定性张力异常诊断规则
 
-实际张力曲线（`workspace/analysis/volume-NNN-tension-actual.yaml`）由 Critic 在每章验收时观察产出，**绝不自动改写目标曲线**，仅用于作者审阅与走势诊断。每次提交章节或运行 `diagnose-tension` 时，都会严格按以下 5 条确定性规则检测异常：
+实际张力曲线（Obsidian: `.ani-novel/volume-NNN-tension-actual.yaml`；Standard: `workspace/analysis/volume-NNN-tension-actual.yaml`）由 Critic 在每章验收时观察产出，**绝不自动改写目标曲线**，仅用于作者审阅与走势诊断。每次提交章节或运行 `diagnose-tension` 时，都会严格按以下 5 条确定性规则检测异常：
 
 | 诊断类型 | 触发条件（精确阈值） | 含义与提示 |
 | --- | --- | --- |
@@ -99,6 +100,10 @@
 完整模式可随时运行独立诊断：
 
 ```bash
+# Obsidian（默认）
+node <skill_dir>/scripts/novel_cli.mjs diagnose-tension <novel-dir>/.ani-novel/volume-001-tension-actual.yaml --target <novel-dir>/.ani-novel/volume-001-tension.yaml
+
+# Standard
 node <skill_dir>/scripts/novel_cli.mjs diagnose-tension <novel-dir>/workspace/analysis/volume-001-tension-actual.yaml --target <novel-dir>/volumes/volume-001-tension.yaml
 ```
 
