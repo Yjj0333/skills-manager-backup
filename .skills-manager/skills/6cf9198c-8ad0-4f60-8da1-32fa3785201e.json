@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "6cf9198c-8ad0-4f60-8da1-32fa3785201e",
+  "path": "de-AI-writing",
+  "path_key": "de-ai-writing",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/OUBIGFA/De-AI-Prompt-Enhancer-Writer-Booster-SKILL",
+    "subpath": "de-AI-writing",
+    "branch": null
+  }
+}

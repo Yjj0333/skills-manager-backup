@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "b24bd876-3d77-4a6a-badb-37864bb4b9c2",
+  "name": "humanizer-zh-2",
+  "path": "humanizer-zh-2",
+  "path_key": "humanizer-zh-2",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/OUBIGFA/De-AI-Prompt-Enhancer-Writer-Booster-SKILL",
+    "subpath": ".backup/humanizer",
+    "branch": null
+  }
+}

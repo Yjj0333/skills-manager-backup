@@ -9,7 +9,7 @@
     "codebuddy": false,
     "codex": true,
     "command_code": true,
-    "cursor": true,
+    "cursor": false,
     "deepseek_harness": false,
     "doubao": false,
     "gemini_cli": false,
