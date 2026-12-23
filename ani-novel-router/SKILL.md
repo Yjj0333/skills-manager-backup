@@ -5,7 +5,7 @@ description: >-
   或意图较宽泛时，按最低 Token 原则路由并串联 ani-market-radar、ani-novel-writer、ani-novel-deconstruct
   三个专职 Skill，并统一约定 Obsidian 多书库隔离与跨 Skill 磁盘交接合同。
   Triggers: 小说工作流, 网文全流程, 扫榜到开书, 扫榜开书, 拆书开书, 拆书并写小说,
-  小说总路由, ani小说, 写长篇全流程, 去AI味, novel pipeline, novel workflow.
+  小说总路由, ani小说, 写长篇全流程, 去AI味, 番茄上传版, fanqie-publisher, 分卷上传, novel pipeline, novel workflow.
 ---
 
 # ANI 网文套件总路由（Master Router）
@@ -18,7 +18,7 @@ description: >-
 | --- | --- | --- |
 | 更新榜单、扫榜入项目、两步式范围确认、AI 题材/感觉卡分析、HTML 选书、选卡开书提示词 | `ani-market-radar` | 仅采公开元数据；Obsidian 多书库强制放最外层 `00_市场雷达/` |
 | 拆解参考小说、分章分批、70 维结构雷达、角色深研、证据偏移核验、反抄袭机制迁移 | `ani-novel-deconstruct` | 强制剥离原文证据后再写入目标书 `.ani-novel/` 提案 |
-| 选题立项、双蓝图/总纲、人物卡、连续性台账、分卷与张力曲线、单章/批次写作、章节内去 AI 味、独立 Critic 验收、改稿/项目审查、导出 TXT | `ani-novel-writer` | 默认 Obsidian 双链布局；每本小说独立占库根目录第一层文件夹 |
+| 选题立项、双蓝图/总纲、人物卡、连续性台账、分卷与张力曲线、单章/批次写作、章节内去 AI 味、独立 Critic 验收、改稿/项目审查、导出 TXT、番茄上传版分卷导出 | `ani-novel-writer` | 默认 Obsidian 双链布局；每本小说独立占库根目录第一层文件夹；番茄上传版默认同步生成于 `05_番茄上传版/` |
 | 小说项目**之外**的纯文本去 AI 味、润色、AI 痕迹审阅 | 6 个优选 Skill（见第 2 节第 3 条） | 默认 `de-AI-writing`；仅做文本层修补。项目内章节的草稿级辅助润色也可在 `ani-novel-writer` 流程中按需调用，但正式验收仍归 writer 04 + `check-style` + Critic |
 
 ## 2. 跨 Skill 串联编排（端到端流水线）
@@ -53,3 +53,4 @@ description: >-
 - **跨 Skill 降级原则**：若当前环境未启用目标专职 Skill，明确告知用户缺失的子 Skill 名称，或按对应目录合同以纯对话模式完成并提示后续可启用该 Skill。
 - **收尾推荐原则**：每完成一个阶段，回复末尾用 1 行附上 **下一步推荐**（目标 Skill + 要做的事 + 可直接复制的话术），由用户确认后再切换，避免擅自跨阶段执行。
 - **四条共享底线**：文件即权威、作者主权与 Obsidian 防覆盖、原创反抄袭边界（机制迁移禁带原文证据）、交付全简体中文。
+- **番茄上传版约定**：新书新章默认由 `ani-novel-writer` 同步生成 `05_番茄上传版/第N卷 卷名/第NNN章_短标题.txt`（短标题 12–16 字，硬上限 20，绝不超过 25 字；UTF-8 纯文本，首行 `第N章 短标题`）；上传扫描目录内只允许卷子文件夹与单章 `.txt`，`目录与分章对照表.md`、合并 TXT 与脚本一律放同级 `06_发布辅助/`。
