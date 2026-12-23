@@ -487,14 +487,17 @@ async function cmdCheckOverlap(positional, flags) {
   const candidate = await readFile(path.resolve(positional[1]), "utf8");
   const prefixOverlap = Number(chapterOverlapRatio(prev, candidate).toFixed(4));
   const shingleOverlap = Number(shingleContainmentRatio(prev, candidate, 12).toFixed(4));
-  const blocked = prefixOverlap >= threshold;
+  const blocked = prefixOverlap >= threshold || shingleOverlap >= threshold;
+  const reasons = [];
+  if (prefixOverlap >= threshold) reasons.push(`开头前缀重叠 ${Math.round(prefixOverlap * 100)}%`);
+  if (shingleOverlap >= threshold) reasons.push(`12 字片段复演率 ${Math.round(shingleOverlap * 100)}%`);
   const result = {
     ok: !blocked,
     prefixOverlap,
     shingleOverlap,
     threshold,
     blocked,
-    ...(blocked ? { code: "CHAPTER_OVERLAP_EXCEEDED", message: `候选章开头与上一章存在 ${Math.round(prefixOverlap * 100)}% 实质重叠（阈值 ${Math.round(threshold * 100)}%），禁止 accepted。` } : {}),
+    ...(blocked ? { code: "CHAPTER_OVERLAP_EXCEEDED", message: `候选章与上一章存在实质重叠（${reasons.join("、")}，阈值 ${Math.round(threshold * 100)}%），禁止 accepted。` } : {}),
   };
   if (blocked) throw new CliError(result.code, result.message, result, 2);
   return result;
@@ -574,8 +577,9 @@ async function cmdCommitChapter(positional, flags) {
     const prevRaw = prevRel ? await readOptional(path.join(novelDir, prevRel)) : null;
     if (prevRaw === null) throw new CliError("CHAPTER_SEQUENCE", `上一章（第 ${chapter - 1} 章）缺失，禁止跳章提交。`);
     const overlap = chapterOverlapRatio(prevRaw, draft);
-    if (overlap >= 0.6) {
-      throw new CliError("CHAPTER_OVERLAP_EXCEEDED", `第 ${chapter} 章开头与上一章存在 ${Math.round(overlap * 100)}% 实质重叠，禁止提交。`, { overlap }, 2);
+    const replay = shingleContainmentRatio(prevRaw, draft, 12);
+    if (overlap >= 0.6 || replay >= 0.6) {
+      throw new CliError("CHAPTER_OVERLAP_EXCEEDED", `第 ${chapter} 章与上一章存在实质重叠（前缀 ${Math.round(overlap * 100)}%、12 字片段复演 ${Math.round(replay * 100)}%），禁止提交。`, { overlap, replay }, 2);
     }
   }
 

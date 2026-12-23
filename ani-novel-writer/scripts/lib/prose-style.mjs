@@ -1,8 +1,9 @@
-// Prose overlap guard & upgraded anti-AI-slop style diagnostics.
+// Prose overlap guard & calibrated anti-AI-slop style diagnostics.
 
 import { normalizedProse, stripFrontmatter } from "./common.mjs";
 
-export const AI_CLICHES = [
+// High-specificity template phrases: one hit is enough to flag.
+export const STRONG_CLICHES = [
   "嘴角勾起一抹弧度",
   "嘴角勾起",
   "眼中闪过一丝",
@@ -15,34 +16,55 @@ export const AI_CLICHES = [
   "一阵莫名的",
   "难以言喻的",
   "说不出的感觉",
+  "宛若实质",
+];
+
+// Common words that become AI tells only when stacked: governed by a per-chapter budget.
+// Note: "仿佛" is a simile marker and is counted only in the simile-density check, never here.
+export const WEAK_CLICHES = [
   "不由自主地",
   "深吸一口气",
-  "嘴角微扬",
-  "宛若实质",
-  "仿佛",
+  "不由得",
   "似乎",
   "不禁",
   "缓缓",
   "微微",
-  "不由得",
 ];
+
+// Backward-compatible combined list (strong + weak, without double-counted "仿佛").
+export const AI_CLICHES = [...STRONG_CLICHES, ...WEAK_CLICHES];
 
 const ENDING_PREACHY_PHRASES = [
   "命运的齿轮",
   "这或许就是",
+  "也许这就是",
+  "或许这就是",
+  "原来这就是",
   "人生不过如此",
   "终究会明白",
   "终于懂得",
   "这就是成长",
   "人生就是这样",
+  "他终于明白",
+  "她终于明白",
+  "我终于明白",
+  "他终于懂得",
+  "她终于懂得",
+  "他这才明白",
+  "她这才明白",
+  "命运早已",
 ];
 
 const DIALOGUE_TAGS = [
   "轻声解释道",
   "平静地说道",
-  "缓缓说道",
-  "淡淡道",
+  "淡淡说道",
+  "轻声说道",
+  "低声说道",
+  "冷冷说道",
   "冷冷道",
+  "淡淡道",
+  "缓缓说道",
   "补充道",
   "解释道",
 ];
@@ -99,32 +121,46 @@ function scanMaskedPhrases(text, phrases, sampleLimit = 15) {
   return { hits, counts, snippets };
 }
 
+const NOT_BUT_ALLOWED = 1;
+
 export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = []) {
   const body = stripFrontmatter(text).replace(/^#{1,6}\s+[^\r\n]*\r?\n?/, "").trim();
   const compact = body.replace(/\s+/g, "");
   const charCount = compact.length;
 
-  // Hard rule 1: AI clichés (longest-first masking prevents double-counting)
+  // Hard rule 1a: high-specificity cliché templates (any hit flags).
   const extra = Array.isArray(extraCliches) ? extraCliches : [];
-  const clicheScan = scanMaskedPhrases(body, [...AI_CLICHES, ...extra], 15);
+  const strongScan = scanMaskedPhrases(body, [...STRONG_CLICHES, ...extra], 15);
 
-  // Hard rule 2: "不是……而是……"
+  // Hard rule 1b: weak template words, governed by budget: max(2, floor(chars / 1000)).
+  const weakScan = scanMaskedPhrases(body, WEAK_CLICHES, 15);
+  const weakBudget = Math.max(2, Math.floor(charCount / 1000));
+  const weakOver = Math.max(0, weakScan.hits - weakBudget);
+
+  const clicheCounts = { ...strongScan.counts, ...weakScan.counts };
+  const clicheHits = strongScan.hits + weakScan.hits;
+  const clicheSnippets = [...strongScan.snippets, ...weakScan.snippets].slice(0, 15);
+
+  // Hard rule 2: "不是……而是……" is allowed at most once per chapter (and not in a chain).
   const notButMatches = [...body.matchAll(/不是[^。！？\n]{1,30}而是/g)].map((m) => m[0]);
+  const notButOver = Math.max(0, notButMatches.length - NOT_BUT_ALLOWED);
 
-  // Hard rule 3: simile density
+  // Hard rule 3: simile density. Chapter allowance = max(2, floor(chars / 1000 * maxPer1k)).
   const simileMatches = [...body.matchAll(/(?:仿佛|宛如|犹如|好似|如同|像[^，。！？\n]{1,12}(?:一样|一般|似的))/g)].map((m) => m[0]);
   const simileCount = simileMatches.length;
   const similesPer1kChars = charCount > 0 ? Number(((simileCount / charCount) * 1000).toFixed(2)) : 0;
+  const allowedSimiles = Math.max(2, Math.floor((charCount / 1000) * maxSimilesPer1k));
+  const simileOver = Math.max(0, simileCount - allowedSimiles);
 
-  // Hard rule 4: preachy/philosophical ending in the last 2 non-empty paragraphs
+  // Hard rule 4: preachy/epiphany ending in the last 2 non-empty paragraphs.
   const paragraphs = body.split(/\r?\n+/).map((p) => p.trim()).filter(Boolean);
   const tailText = paragraphs.slice(-2).join("\n");
   const endingScan = scanMaskedPhrases(tailText, ENDING_PREACHY_PHRASES, 10);
 
-  // Advisory 1: filler dialogue tags (report counts; advise when >= 4)
+  // Advisory 1: filler dialogue tags (report counts; advise when >= 4).
   const tagScan = scanMaskedPhrases(body, DIALOGUE_TAGS, 10);
 
-  // Advisory 2: overly long wall-of-text paragraphs (> 250 non-space chars)
+  // Advisory 2: overly long wall-of-text paragraphs (> 250 non-space chars).
   const longParagraphs = [];
   paragraphs.forEach((p, idx) => {
     const len = p.replace(/\s+/g, "").length;
@@ -134,17 +170,20 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = []) 
   });
 
   const warnings = [];
-  if (clicheScan.hits > 0) {
-    warnings.push(`检测到 ${clicheScan.hits} 处高频 AI 套话（${Object.entries(clicheScan.counts).map(([k, v]) => `${k}×${v}`).join("、")}），建议改用具体动作与白描。`);
+  if (strongScan.hits > 0) {
+    warnings.push(`检测到 ${strongScan.hits} 处高辨识度 AI 套话模板（${Object.entries(strongScan.counts).map(([k, v]) => `${k}×${v}`).join("、")}），出现即改，改用具体动作与白描。`);
   }
-  if (notButMatches.length > 0) {
-    warnings.push(`检测到 ${notButMatches.length} 处“不是……而是……”句式，建议直接陈述事实。`);
+  if (weakScan.hits > weakBudget) {
+    warnings.push(`常用弱模板词共 ${weakScan.hits} 处，超出全章预算 ${weakBudget} 处（${Object.entries(weakScan.counts).map(([k, v]) => `${k}×${v}`).join("、")}）；保留单次自然用法，替换重复或连段处。`);
   }
-  if (similesPer1kChars > maxSimilesPer1k) {
-    warnings.push(`比喻密度约 ${similesPer1kChars}/千字（共 ${simileCount} 处），超过建议上限 ${maxSimilesPer1k}/千字。`);
+  if (notButMatches.length > NOT_BUT_ALLOWED) {
+    warnings.push(`检测到 ${notButMatches.length} 处“不是……而是……”句式（允许至多 ${NOT_BUT_ALLOWED} 处且不连段），超出部分改为直接陈述或不对称转折。`);
+  }
+  if (simileCount > allowedSimiles) {
+    warnings.push(`比喻/比拟共 ${simileCount} 处（约 ${similesPer1kChars}/千字），超过全章允许上限 ${allowedSimiles} 处（${maxSimilesPer1k}/千字，短章保底 2 处），优先改用白描与精准动词。`);
   }
   if (endingScan.hits > 0) {
-    warnings.push(`结尾出现 ${endingScan.hits} 处哲理/说教拔高句（${Object.keys(endingScan.counts).join("、")}），建议改用具体事件钩子收束。`);
+    warnings.push(`结尾出现 ${endingScan.hits} 处哲理/顿悟拔高句（${Object.keys(endingScan.counts).join("、")}），改用具体事件钩子收束（确属人物台词可按规则登记 1 处例外）。`);
   }
 
   const advisories = [];
@@ -161,12 +200,19 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = []) 
     passed: warnings.length === 0,
     charCount,
     lengthHint,
-    clicheHits: clicheScan.hits,
-    clicheCounts: clicheScan.counts,
+    clicheHits,
+    strongClicheHits: strongScan.hits,
+    weakClicheHits: weakScan.hits,
+    weakClicheBudget: weakBudget,
+    weakClicheOverBudget: weakOver,
+    clicheCounts,
     notButHits: notButMatches.length,
+    notButOverLimit: notButOver,
     simileCount,
     similesPer1kChars,
     maxSimilesPer1k,
+    allowedSimiles,
+    simileOverLimit: simileOver,
     endingPreachyHits: endingScan.hits,
     endingPreachyCounts: endingScan.counts,
     dialogueTagHits: tagScan.hits,
@@ -175,7 +221,7 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = []) 
     warnings,
     advisories,
     samples: {
-      cliches: clicheScan.snippets,
+      cliches: clicheSnippets,
       notBut: notButMatches.slice(0, 10),
       similes: simileMatches.slice(0, 10),
       endingPreachy: endingScan.snippets,

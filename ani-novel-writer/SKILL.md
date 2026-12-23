@@ -20,7 +20,7 @@ description: >-
 2. **设计与事实严格分离**：设定/人物卡/大纲是长期设计，连续性台账（`ledger.yaml` 与 `03_台账/`）只记录**正文已发生**的事实；计划中的转折、背叛、死亡严禁提前入账。
 3. **作者主权、重大转折与防覆盖**：不覆盖作者改过的文件、受保护文件与 `locked: true` 节点；不覆盖或批量删除用户已有 Obsidian 笔记。凡涉及**主要角色死亡、核心 CP 确立/反转、结局走向**，须先给 2–3 个选项。
 4. **单章节拍与可控节奏**：日常默认一次只写 **1 章（2000–3000 字）**，写前先列 **3–5 个场景节拍（beats）**，写完即停。支持按需串行续写（单次最多 5 章）与作者授权的 `autonomous_opening`（自动写完 1–3 章即停并切回 `milestone`）。
-5. **去 AI 味与限制视角**：场景化推进（目标/阻力/变化）、展示而非告知、冲突段短句短段、角色只知晓渠道内信息；严禁高频 AI 套话（仿佛/似乎/不禁/缓缓/微微/嘴角勾起/眼中闪过/空气仿佛凝固等）、禁“不是……而是……”、禁情绪标签直给、千字比喻 ≤3 处、结尾不哲理拔高。
+5. **去 AI 味、限制视角与人类区间**：场景化推进（目标/阻力/变化）、展示而非告知、冲突段短句短段、角色只知晓渠道内信息。硬红线以 [04 第三节](./references/04-chapter-production-and-critique.md) 为准：高辨识度套话模板（嘴角勾起、眼中闪过一丝、空气仿佛凝固等）出现即改；“不是……而是……”全章至多 1 处；比喻/比拟超密度、结尾哲理拔高或“终于明白”式顿悟收束必须重写。同时守人类区间：`似乎/不禁/缓缓/微微/不由得` 等常用词按密度预算控制，单次自然用法保留，**不逐词清零、不为了去 AI 味写病句或表演口语**。
 6. **Writer 与独立 Critic 严格分离**：有子智能体时交由**不共享聊天记忆**的只读 Critic 验收；单智能体须显式切换独立验收轮次。每章最多自动重写 2 次，不得降标；仍未通过立即停止并保留此前稳定章节。
 7. **尊重文本与干净交付**：验收不加入道德化或敏感尺度说教。落盘正文以 `## 第N章 标题` 开头，正文前后不加创作说明；对话中另附“本章摘要”和“台账更新”。对外输出全用自然简体中文。
 
@@ -35,7 +35,7 @@ description: >-
 | 写单章/批次续写、3–5 节拍、Critic 验收与提交 | [04-chapter-production-and-critique.md](./references/04-chapter-production-and-critique.md) | 9 层上下文、去 AI 味红线、防复演与提交 |
 | 改稿、项目连续性/节奏/伏笔审查、数据复盘、导出纯净 TXT | [05-project-review-and-export.md](./references/05-project-review-and-export.md) | 先诊断再修改、证据核验剔除幻觉、去 frontmatter 导出 |
 | 查看或复制任意 Obsidian 笔记 / YAML / Critic JSON 模板 | [07-file-contracts-and-schemas.md](./references/07-file-contracts-and-schemas.md) | 双布局完整合同与模板速查 |
-| 非写章去 AI 味 / 润色 | 优选：默认 `de-AI-writing`；风格 `good-writing`；强禁令评分 `Author-written`；专栏 `my-writing`；轻量 `humanizer-zh-3`；全量 `humanizer-zh-2` | 只读其一；章节按 04 + `check-style` |
+| 项目外/非章节文本去 AI 味、润色、AI 痕迹审阅 | 由 `ani-novel-router` 分流：默认 `de-AI-writing`；作者点名风格才用 `good-writing`；强禁令评分 `Author-written`；专栏 `my-writing`；轻量 `humanizer-zh-3`；全量 `humanizer-zh-2` | 只读其一；项目内章节的改稿/去 AI 味一律走 04 + `check-style`，不调用上述 Skill |
 
 ## 高频 CLI 入口（`node <skill_dir>/scripts/novel_cli.mjs <cmd>`）
 
