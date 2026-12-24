@@ -395,6 +395,159 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
       : charCount > CHAPTER_LENGTH.hardMax
         ? "too_long"
         : "ok";
+
+  // Machine-actionable repair instructions: deterministic projection of warnings/advisories/length.
+  // They never change `passed` semantics; they give Writer a concise, numbered checklist for a targeted repair pass.
+  const repairInstructions = [];
+  let repairSeq = 0;
+  const shortText = (value, limit = 64) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
+  const addRepair = (severity, rule, quote, problem, fixDirection, extra = {}) => {
+    repairSeq += 1;
+    repairInstructions.push({
+      id: `R${repairSeq}`,
+      severity,
+      rule,
+      quote: shortText(quote, 64),
+      problem,
+      fixDirection,
+      ...extra,
+    });
+  };
+  const snippetFor = (snippets, phrase) => snippets.find((s) => s.phrase === phrase)?.excerpt ?? phrase;
+
+  for (const [phrase, count] of Object.entries(strongScan.counts)) {
+    addRepair(
+      "high",
+      "禁用AI套话/模板词",
+      snippetFor(strongScan.snippets, phrase),
+      `禁用套话「${phrase}」出现 ${count} 次（出现即改）`,
+      "删除该套话，改为具体动作、可观察细节或白描；改完全文不得再出现该词。",
+      { phrase, count },
+    );
+  }
+  for (const [phrase, count] of Object.entries(sensitiveScan.counts)) {
+    addRepair(
+      "high",
+      "高敏辱骂/粗俗/签约雷词",
+      snippetFor(sensitiveScan.snippets, phrase),
+      `高敏词「${phrase}」出现 ${count} 次（0 处红线）`,
+      "彻底删除并改为事实反讽（可核实的事实、数字、动作或结果打脸），不要用辱骂/低俗词；对白中同样必须改写。",
+      { phrase, count },
+    );
+  }
+  if (weakOver > 0) {
+    const weakSnippets = weakScan.snippets.filter((s) => WEAK_CLICHES.includes(s.phrase));
+    const picks = weakSnippets.slice(0, Math.min(weakOver, 8));
+    if (picks.length) {
+      picks.forEach((s) => addRepair(
+        "medium",
+        "弱模板词超出预算",
+        s.excerpt,
+        `弱模板词「${s.phrase}」超出全章预算（${weakScan.hits}/${weakBudget} 处）`,
+        "保留单次自然用法；优先替换重复、连段或可删的弱模板词为具体动作/语境，使总数回到预算内。",
+        { phrase: s.phrase },
+      ));
+    } else {
+      addRepair("medium", "弱模板词超出预算", "", `弱模板词 ${weakScan.hits} 处，超出预算 ${weakBudget} 处`, "保留单次自然用法，替换重复或连段堆叠处，使总数回到预算内。");
+    }
+  }
+  for (const match of notButMatches) {
+    addRepair("high", "禁用句式（不是…而是）", match, "命中禁用对举句式（0 处）", "改为直接陈述或不对称转折；不要用「不是…而是 / 不是…，是 / 并非…而是」结构。");
+  }
+  if (simileOver > 0) {
+    const excess = simileMatches.slice(allowedSimiles, allowedSimiles + 10);
+    excess.forEach((m) => addRepair(
+      "medium",
+      "比喻/比拟超密度",
+      m,
+      `比喻/比拟 ${simileCount} 处，超出全章允许上限 ${allowedSimiles} 处（超出 ${simileOver} 处）`,
+      "把多余的比喻/比拟改为白描、精准动词或具体动作；保留少量最有效的比喻。",
+    ));
+  }
+  for (const [phrase, count] of Object.entries(endingScan.counts)) {
+    addRepair(
+      "high",
+      "结尾哲理/顿悟拔高",
+      snippetFor(endingScan.snippets, phrase),
+      `结尾出现哲理/顿悟句「${phrase}」（${count} 次）`,
+      "改为具体事件钩子收束（揭示、威胁、艰难选择、关系翻转或带代价的回报）；如确属人物台词按规则登记例外，最多 1 处。",
+      { phrase, count },
+    );
+  }
+  if (dashHits > DASH_LIMIT_PER_CHAPTER) {
+    addRepair(
+      "high",
+      "破折号超限",
+      dashMatches.slice(0, 3).join(" "),
+      `破折号 ${dashHits} 处，单章允许 ${DASH_LIMIT_PER_CHAPTER} 处`,
+      "把破折号改为句号、逗号或拆句；不得用破折号拼接碎句、制造停顿或代替标点。",
+      { count: dashHits },
+    );
+  }
+  if (endingMarkerInTitle && finalChapter !== true) {
+    addRepair(
+      "high",
+      "非终章标题含大结局标记",
+      effectiveTitle,
+      `标题含「${FORBIDDEN_ENDING_MARKERS.filter((m) => effectiveTitle.includes(m)).join("、")}」但未声明全书终章`,
+      "删除大结局/完本标记，改用能体现本章冲突或钩子的 12–16 字短标题；仅全书终章可显式声明 --final。",
+    );
+  }
+  nameResult.warnings.forEach((msg) => addRepair("medium", "专名复读", "", msg, "自然切换「她/他」与动作指代；同一专名不要连句出现、不要每段点名，优先用动作或关系称呼替代。"));
+  commaBreakLines.slice(0, 8).forEach((line) => addRepair("high", "逗号/顿号处硬换行", line.slice(-48), "行尾停在逗号/顿号/分号后硬换行", "把该行与下一行合并为完整句子，再按动作、说话人或语义完整处分段。"));
+  longParagraphs.slice(0, 5).forEach((p) => addRepair("high", "段落超过150字", p.preview, `第${p.paragraphIndex}段 ${p.chars} 字，超过硬上限 ${PARAGRAPH_HARD_MAX} 字`, "按动作、说话人或场景变化拆成 40–130 字的自然段；独立对白短句可低于 40 字。", { paragraphIndex: p.paragraphIndex, chars: p.chars }));
+  if (workplace && dialogueRatio < WORKPLACE_DIALOGUE_RATIO) {
+    addRepair("high", "职场类对话占比不足", "", `对话占比 ${Math.round(dialogueRatio * 100)}%，低于要求 ≥${Math.round(WORKPLACE_DIALOGUE_RATIO * 100)}%`, "把部分独白/说明改成有目的的交锋对白：短句打断、反问、抢话与生活动作推进；压缩硬核行业术语和背景说明。");
+  }
+  if (tagScan.hits >= 4) {
+    const tagSnippet = tagScan.snippets[0]?.excerpt ?? "";
+    addRepair("low", "注水对话标签偏多", tagSnippet, `“淡淡说道/解释道”类对话标签共 ${tagScan.hits} 处`, "删掉多余提示语，用动作、停顿、说话人切换或上下文让读者辨认语气。");
+  }
+  overTargetParagraphs.slice(0, 5).forEach((p) => addRepair("low", "段落偏长（目标40–130字）", p.preview, `第${p.paragraphIndex}段 ${p.chars} 字，超过目标上限 ${PARAGRAPH_TARGET_MAX} 字（未超硬上限 ${PARAGRAPH_HARD_MAX}）`, "压缩重复动作/修饰或拆成更短自然段，优先保留动作与信息推进。", { paragraphIndex: p.paragraphIndex, chars: p.chars }));
+  if (fragmentMaxRun >= 3) {
+    addRepair("low", "碎片单句分行", "", `连续 ${fragmentMaxRun} 段 ≤18 字非对白短句`, "把没有独立镜头意义的碎片短句合并为自然段；仅保留有意的极短停顿或独立对白。");
+  }
+  if (workplace && narrativeShortParagraphs.length > 0) {
+    narrativeShortParagraphs.slice(0, 5).forEach((p) => addRepair("low", "职场类非对白叙述段偏短", p.preview, `第${p.paragraphIndex}段 ${p.chars} 字，低于目标下限 ${PARAGRAPH_TARGET_MIN} 字`, "把相邻的碎叙述合并为 40–130 字的自然段（独立对白短句不受下限约束）。"));
+  }
+  if (fakeEndingHits.length > 0) {
+    addRepair("medium", "疑似假大结局套路", "", `结尾疑似假大结局：${fakeEndingHits.join("、")}`, "改为真实事件分出胜负、兑现回报或留下实际危机；禁止用梦境/失忆/绝症/车祸/一句话误会收场（需 Critic 复核）。");
+  }
+  if (workplace && options.chapter === 1 && !OPENING_CUE_RE.test(compact.slice(0, OPENING_WINDOW_CHARS))) {
+    addRepair("medium", "职场开篇300字无冲突信号", compact.slice(0, 80), `前 ${OPENING_WINDOW_CHARS} 字未见对白或冲突信号`, "开篇直接进生活化场景的身份落差/反差冲突，用对白、动作或压力开局；先删公司架构与履历铺垫。");
+  }
+  if (lengthStatus === "too_short") {
+    addRepair(
+      "high",
+      "字数不足（硬下限）",
+      "",
+      `正文 ${charCount} 字，低于硬下限 ${CHAPTER_LENGTH.hardMin} 字（目标 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax}）`,
+      `属于低字数补写：紧接最后一句补写约 ${CHAPTER_LENGTH.targetMin - charCount}–${CHAPTER_LENGTH.targetMax - charCount} 字，使全文落在 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax} 字（绝不超过 ${CHAPTER_LENGTH.hardMax}）；不重复已有内容，不另起下一章，补足当前章节卡未完成的冲突/细节/钩子。`,
+      { repairTask: "expand", targetRange: [CHAPTER_LENGTH.targetMin, CHAPTER_LENGTH.targetMax], currentChars: charCount },
+    );
+  } else if (lengthStatus === "below_target") {
+    addRepair(
+      "medium",
+      "低于目标字数下限",
+      "",
+      `正文 ${charCount} 字，低于目标下限 ${CHAPTER_LENGTH.targetMin}（未破硬下限 ${CHAPTER_LENGTH.hardMin}）`,
+      `可选择补写约 ${CHAPTER_LENGTH.targetMin - charCount}–${CHAPTER_LENGTH.targetMax - charCount} 字，使全文落入 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax}；只补当前章内冲突/动作细节/钩子，不重复前文、不推进到下一章。`,
+      { repairTask: "expand", targetRange: [CHAPTER_LENGTH.targetMin, CHAPTER_LENGTH.targetMax], currentChars: charCount },
+    );
+  } else if (lengthStatus === "too_long") {
+    addRepair(
+      "high",
+      "字数超出硬上限",
+      "",
+      `正文 ${charCount} 字，超过硬上限 ${CHAPTER_LENGTH.hardMax} 字（目标 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax}）`,
+      `属于高字数精简：在不删核心事件、关键台词、打脸反转、伏笔物证与章尾钩子的前提下去掉重复渲染、废话副词与解释性旁白，收紧至 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax} 字（绝不低于 ${CHAPTER_LENGTH.hardMin}）。`,
+      { repairTask: "trim", targetRange: [CHAPTER_LENGTH.targetMin, CHAPTER_LENGTH.targetMax], currentChars: charCount },
+    );
+  }
+  const severityRank = { high: 0, medium: 1, low: 2 };
+  repairInstructions.sort((a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9));
+  repairInstructions.forEach((x, i) => { x.id = `R${i + 1}`; });
+
   return {
     ok: true,
     passed: warnings.length === 0,
@@ -439,6 +592,13 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
     fragmentLineCount: fragmentMaxRun >= 3 ? fragmentMaxRun : 0,
     warnings,
     advisories,
+    repairInstructions,
+    repairSummary: {
+      total: repairInstructions.length,
+      high: repairInstructions.filter((x) => x.severity === "high").length,
+      medium: repairInstructions.filter((x) => x.severity === "medium").length,
+      low: repairInstructions.filter((x) => x.severity === "low").length,
+    },
     samples: {
       cliches: clicheSnippets,
       sensitive: sensitiveScan.snippets,
