@@ -92,6 +92,7 @@ import { cleanDraft } from "./lib/draft-cleaning.mjs";
 import { PROMPT_CONTRACT_VERSION, buildGachaPrompt, buildGoldenThreeAuditPrompt, buildPromptContract } from "./lib/prompt-contracts.mjs";
 import { applyVerifierToCritic } from "./lib/verifier.mjs";
 import { getDraftSnapshot, listDraftSnapshots, saveDraftSnapshot } from "./lib/draft-snapshots.mjs";
+import { describeRuleCards, getEnabledRuleCards, parseRuleCardIdList, resolveRuleCardPreset } from "./lib/rule-cards.mjs";
 import {
   autoAbort,
   autoClose,
@@ -174,6 +175,7 @@ const COMMAND_LIST = [
   "build-prompt", "clean-draft",
   "apply-verifier", "golden3-audit",
   "snapshot-draft", "list-drafts", "show-draft", "style-sample", "gacha-prompt",
+  "rule-cards",
   "diagnose-tension", "verify-evidence", "split-reference", "radar-score",
   "adapt-proposal", "approve-adaptation", "stats", "export-txt",
   "market-scan", "market-status", "market-history", "market-context",
@@ -1338,6 +1340,43 @@ async function cmdGachaPrompt(positional, flags) {
   return { ok: true, promptVersion: PROMPT_CONTRACT_VERSION, chapter, focus, totalChars: ctx.totalChars, budget: ctx.budget, variants };
 }
 
+async function cmdRuleCards(positional, flags) {
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: rule-cards <novel-dir> [--list] [--preset original-12|all|none] [--enable id1,id2] [--disable id1,id2] [--only id1,id2]");
+  const novelDir = path.resolve(positional[0]);
+  const { state, layout } = await loadState(novelDir);
+  const hasValue = (k) => flags[k] !== undefined && flags[k] !== true;
+  let enabled = getEnabledRuleCards(state).map((c) => c.id);
+  let preset = state?.ruleCards?.preset ?? null;
+  let changed = false;
+  if (hasValue("preset")) {
+    enabled = resolveRuleCardPreset(flags.preset);
+    preset = String(flags.preset).trim();
+    changed = true;
+  }
+  if (hasValue("only")) {
+    enabled = parseRuleCardIdList(flags.only);
+    preset = "custom";
+    changed = true;
+  }
+  if (hasValue("enable")) {
+    enabled = parseRuleCardIdList([...enabled, String(flags.enable)].join(","));
+    preset = "custom";
+    changed = true;
+  }
+  if (hasValue("disable")) {
+    const remove = new Set(parseRuleCardIdList(flags.disable));
+    enabled = enabled.filter((id) => !remove.has(id));
+    preset = "custom";
+    changed = true;
+  }
+  if (changed) {
+    state.ruleCards = { preset, enabled };
+    await saveState(novelDir, state, layout);
+  }
+  const result = describeRuleCards(state);
+  return { ...result, changed, statePath: layout.stateRel };
+}
+
 async function cmdPref(positional, flags) {
   if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: pref <novel-dir> (--add --kind choice|like|dislike --value \"...\" [--scope novel|global] [--excerpt \"...\"] | --list [--limit 20] [--scope all|novel|global])");
   const novelDir = path.resolve(positional[0]);
@@ -1597,6 +1636,7 @@ const COMMANDS = {
   "show-draft": cmdShowDraft,
   "style-sample": cmdStyleSample,
   "gacha-prompt": cmdGachaPrompt,
+  "rule-cards": cmdRuleCards,
   pref: cmdPref,
   "diagnose-tension": cmdDiagnoseTension,
   "verify-evidence": cmdVerifyEvidence,

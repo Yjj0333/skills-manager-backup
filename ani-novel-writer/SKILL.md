@@ -34,6 +34,7 @@ description: >-
 | 分卷大纲、章节卡、小高潮/大高潮节奏、张力异常诊断 | [03-volume-and-tension.md](./references/03-volume-and-tension.md) | 5–10 章小高潮、6 要素章节卡、5 类张力诊断 |
 | 写单章/批次续写、3–5 节拍、Critic 验收与提交 | [04-chapter-production-and-critique.md](./references/04-chapter-production-and-critique.md) | 9 层上下文、红线、番茄标题/TXT 规范、防复演与提交 |
 | 构建上下文/完整提示词、二审复核、黄金三章诊断、定向修复、清洗/快照、文风母本与双稿抽卡 | [12-prompt-contracts.md](./references/12-prompt-contracts.md) | `assemble-context`、`build-prompt`、`apply-verifier`、`golden3-audit`、`repairInstructions`、`clean-draft`、`snapshot-draft/list-drafts/show-draft`、`style-sample`、`gacha-prompt` |
+| 启用/停用作者写作规则卡（15 张老白同款预设） | [13-rule-card-presets.md](./references/13-rule-card-presets.md) | `rule-cards --list/--preset original-12/--enable/--disable/--only`；规则卡为补充偏好，硬红线/章节卡优先 |
 | 番茄上传版整理、分卷目录生成、上传前自检、导出 TXT | [04-chapter-production-and-critique.md](./references/04-chapter-production-and-critique.md) · [05-project-review-and-export.md](./references/05-project-review-and-export.md) · [07-file-contracts-and-schemas.md](./references/07-file-contracts-and-schemas.md) | 短标题 12–16 字（上限 20/禁超 25）、`第NNN章_短标题.txt`、卷隔离与 5 项自检 |
 | 改稿、项目审查、数据复盘、导出纯净 TXT | [05-project-review-and-export.md](./references/05-project-review-and-export.md) | 先诊断再修改、证据核验剔除幻觉、去 frontmatter 导出 |
 | 任意 Obsidian 笔记 / YAML / JSON 模板 | [07-file-contracts-and-schemas.md](./references/07-file-contracts-and-schemas.md) | 双布局完整合同与模板速查 |
@@ -46,6 +47,7 @@ description: >-
 - **开工 / 校验**：`init`（`--genre workplace` 持久化题材）、`status`、`sync-hashes`、`validate`、`sync-obsidian`、`set-genre`、`pref`
 - **写章 / 验收 / 提交**：`assemble-context`（含预算/滚动记忆/下一章路标）、`build-prompt`（Writer/Critic/Verifier/Repair 合同）、`apply-verifier`（Critic→有限二审合并）、`golden3-audit`（黄金三章过签/留存诊断提示词）、`check-style`（返回 `repairInstructions`）、`check-overlap`（`--against N|all`）、`clean-draft`（清洗模型元信息）、`commit-chapter`（自动清洗并跑样式+字数门禁）
 - **快照 / 文风母本 / 抽卡**：`style-sample <dir> --set "<样章>"|--file <path>|--clear`（≤1600 字样章笔风母本，只注入 Writer/修复 Prompt）、`snapshot-draft/list-drafts/show-draft`（未采用/被拒草稿只读快照，保留最近 10 个；auto-volume 拒绝时自动保存）、`gacha-prompt --chapter N --focus opening|beats [--out-dir]`（显式开启才生成 A/B 候选提示词，不自动调用模型、不改稿）
+- **写作规则卡**：`rule-cards <dir> --list | --preset original-12|all|none | --enable id[,id] | --disable id[,id] | --only id[,id]`（默认不启用；`original-12` 为截图里的原始 12 张开启组合；写入 `novel-state.yaml`，注入 Writer/修复/Critic Prompt，硬规则优先）
 - **卷推进 / 复盘 / 导出**：`advance-volume`、`set-phase`、`stats`、`audit-upload`、`auto-volume`、`diagnose-tension`、`verify-evidence`、`export-txt`
 
 （细则查 `references/*.md`；`ok: false` 按 `code` 修正重试，绝不跳过门禁。）

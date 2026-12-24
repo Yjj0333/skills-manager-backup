@@ -18,6 +18,7 @@ import { parseYaml, stringifyYaml } from "./simple-yaml.mjs";
 import { diagnoseTension } from "./tension.mjs";
 import { CHAPTER_LENGTH, DASH_LIMIT } from "./platform-rules.mjs";
 import { analyzeProseStyle } from "./prose-style.mjs";
+import { getEnabledRuleCards } from "./rule-cards.mjs";
 
 export const LEDGER_KEYS = new Set(["version", "decisions", "characters", "worldRules", "openThreads", "worldFacts", "timeline", "continuity"]);
 export const THREAD_KINDS = new Set(["promise", "mystery", "conflict"]);
@@ -999,6 +1000,7 @@ export async function assembleChapterContext(novelDir, options = {}) {
   const prefResult = await listPreferences(novelDir, { limit: budgetCfg.maxPreferences });
   const recentPreferences = prefResult.signals;
   const styleSample = typeof state.styleSample === "string" && state.styleSample.trim() ? state.styleSample.trim().slice(0, 1600) : null;
+  const ruleCards = getEnabledRuleCards(state);
 
   const layers = {
     task: {
@@ -1021,6 +1023,7 @@ export async function assembleChapterContext(novelDir, options = {}) {
     rollingMemory,
     previousChapter,
     styleSample,
+    ruleCards,
     activeAdaptations,
     recentPreferences,
   };
@@ -1047,6 +1050,7 @@ export async function assembleChapterContext(novelDir, options = {}) {
       globalDesignChars: JSON.stringify(globalDesign).length,
       ledgerChars: JSON.stringify(ledger).length,
       styleSampleChars: styleSample ? Array.from(styleSample).length : 0,
+      ruleCardsCount: ruleCards.length,
     },
   };
   return { ok: true, role, chapter, layers, skippedAdaptations, totalChars, budget };

@@ -33,6 +33,13 @@ function section(title, body) {
   return value ? `## ${title}\n${value}\n` : "";
 }
 
+function renderRuleCards(layers) {
+  const cards = Array.isArray(layers?.ruleCards) ? layers.ruleCards : [];
+  if (!cards.length) return "";
+  const lines = cards.map((c, i) => `${i + 1}. 【${c.name}】${c.text}${c.compatNote ? `\n   兼容提示：${c.compatNote}` : ""}`);
+  return `以下为作者显式启用的补充写作偏好；与 04/10 硬红线、platform-rules/prose-style 门禁、本章章节卡、作者 brief 或项目设定冲突时，一律以硬规则/章节卡/作者 brief/设定为准；互斥规则卡只有作者显式启用才生效，不要擅自叠加互斥项。\n\n${lines.join("\n")}`;
+}
+
 function buildHardRules(state) {
   const lines = [
     `- 正文字数：目标 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax} 字，硬下限 ${CHAPTER_LENGTH.hardMin}，硬上限 ${CHAPTER_LENGTH.hardMax}；超过硬区间或低于硬下限视为未完成。`,
@@ -109,6 +116,8 @@ function renderContextForWriter(layers) {
   if (Array.isArray(layers?.recentPreferences) && layers.recentPreferences.length) {
     parts.push(section("作者近期偏好（只作倾向参考，不覆盖硬规则与作者主权）", renderJson(layers.recentPreferences)));
   }
+  const ruleCards = renderRuleCards(layers);
+  if (ruleCards) parts.push(section("作者启用的写作规则卡（补充约束；冲突时硬规则优先）", ruleCards));
   return parts.join("\n");
 }
 
@@ -144,6 +153,8 @@ function renderContextForCritic(layers) {
   if (Array.isArray(layers?.activeAdaptations) && layers.activeAdaptations.length) {
     parts.push(section("已批准机制迁移约束（仅生效范围）", renderJson(layers.activeAdaptations)));
   }
+  const ruleCards = renderRuleCards(layers);
+  if (ruleCards) parts.push(section("作者启用的写作规则卡（Critic 亦据此检查；冲突时硬规则/章节卡/作者 brief 优先）", ruleCards));
   return parts.join("\n");
 }
 

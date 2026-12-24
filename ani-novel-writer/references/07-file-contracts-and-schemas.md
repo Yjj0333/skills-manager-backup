@@ -23,7 +23,7 @@ files: {}
 updatedAt: "2026-01-01T00:00:00.000Z"
 ```
 
-> 可选 `styleSample`（P2，`style-sample` 管理，≤1600 字）：作者提供的样章笔风母本；`assemble-context` 会以 `layers.styleSample` 注入 Writer/修复 Prompt，Critic 不注入；不写入正文或台账。草稿/被拒稿快照保存在 `workspace/versions/chapter-NNN/`（Obsidian 为 `.ani-novel/versions/chapter-NNN/`），不在 `state.files` 跟踪范围内，详见 [12-prompt-contracts.md](./12-prompt-contracts.md) 第七节。
+> 可选 `styleSample`（P2，`style-sample` 管理，≤1600 字）：作者提供的样章笔风母本；`assemble-context` 会以 `layers.styleSample` 注入 Writer/修复 Prompt，Critic 不注入；不写入正文或台账。草稿/被拒稿快照保存在 `workspace/versions/chapter-NNN/`（Obsidian 为 `.ani-novel/versions/chapter-NNN/`），不在 `state.files` 跟踪范围内，详见 [12-prompt-contracts.md](./12-prompt-contracts.md) 第七节。可选 `ruleCards: { preset, enabled[] }` 由 `rule-cards` 管理，注入 Writer/修复/Critic 的“作者启用写作规则卡（补充约束）”，详见 [13-rule-card-presets.md](./13-rule-card-presets.md)。
 
 ## 2. 连续性账本 `ledger.yaml`（Obsidian: `.ani-novel/ledger.yaml` / Standard: `book/ledger.yaml`）
 
