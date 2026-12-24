@@ -60,17 +60,6 @@ Claude Code や Codex に「プロダクトのプロモーション動画を作�
 <table>
 <tr>
 <td align="center" valign="middle" width="25%">
-  <a href="https://www.openlux.ai/register?channel=c_n68puogw"><img src="./assets/readme/sponsors/openlux.png" width="168" alt="OpenLux ロゴ"></a><br>
-  <a href="https://www.openlux.ai/register?channel=c_n68puogw"><b>OpenLux</b></a>
-</td>
-<td>
-  <p>本プロジェクトをご支援いただいた OpenLux に感謝します！OpenLux は、世界の主要プロバイダーの先進的な AI モデルをまとめて利用できる、企業向けのオールインワン AI プラットフォームです。高速で安定したサービスと迅速な技術サポートを提供し、Claude、OpenAI、Gemini の各モデルの基本料金は、公式料金のそれぞれ 8.82%、4%、8% からです。</p>
-  <p>video-shotcraft ユーザー限定特典：紹介リンクから登録すると、クレジットのチャージが最大 7.5% オフになります！</p>
-  <p><a href="https://www.openlux.ai/register?channel=c_n68puogw">OpenLux に登録 →</a></p>
-</td>
-</tr>
-<tr>
-<td align="center" valign="middle" width="25%">
   <a href="https://aws.amazon.com/"><img src="./assets/readme/sponsors/aws.svg" width="200" alt="AWS ロゴ"></a><br>
   <a href="https://aws.amazon.com/"><b>AWS</b></a>
 </td>
@@ -303,7 +292,7 @@ BGM と既存テンプレート音声の提供元
 
 Vincent の AI コミュニティに参加するには、まず WeChat で下の QR コードを読み取り、「宇宙常数」を友だちに追加してください。そのアカウントからグループに招待します。AI アプリ、プログラミング、動画制作について交流しましょう。
 
-<a href="assets/wechat-group.png?v=contact-eb806142"><img src="assets/wechat-group.png?v=contact-eb806142" alt="「宇宙常数」を WeChat の友だちに追加する QR コード" width="400"></a>
+<a href="assets/wechat-group.png?v=contact-eb806142-v2"><img src="assets/wechat-group.png?v=contact-eb806142-v2" alt="「宇宙常数」を WeChat の友だちに追加する QR コード" width="400"></a>
 
 これは友だち追加用の QR コードで、直接グループに参加するものではありません。スマートフォンでは画像を保存し、WeChat のスキャン機能でアルバムから選んでください。
 

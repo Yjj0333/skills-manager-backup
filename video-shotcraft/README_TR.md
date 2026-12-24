@@ -55,17 +55,6 @@ Bu bir yapay zeka video üreticisi değildir. Her kare, kendi ekran görüntüle
 <table>
 <tr>
 <td align="center" valign="middle" width="25%">
-  <a href="https://www.openlux.ai/register?channel=c_n68puogw"><img src="./assets/readme/sponsors/openlux.png" width="168" alt="OpenLux logosu"></a><br>
-  <a href="https://www.openlux.ai/register?channel=c_n68puogw"><b>OpenLux</b></a>
-</td>
-<td>
-  <p>Bu projeye sponsor olduğu için OpenLux'a teşekkürler! OpenLux, dünyanın önde gelen sağlayıcılarının yapay zeka modellerini bir araya getiren hepsi bir arada bir iş platformudur. Hızlı, güvenilir hizmet ve teknik destekle Claude, OpenAI ve Gemini modellerinde resmi fiyatların sırasıyla %8,82, %4 ve %8'ine varan temel fiyatlandırma sunar.</p>
-  <p>video-shotcraft kullanıcılarına özel teklif: Referans bağlantımız üzerinden kayıt olun ve kredi yüklemelerinde %7,5'e varan indirimden yararlanın!</p>
-  <p><a href="https://www.openlux.ai/register?channel=c_n68puogw">OpenLux ile başlayın →</a></p>
-</td>
-</tr>
-<tr>
-<td align="center" valign="middle" width="25%">
   <a href="https://aws.amazon.com/"><img src="./assets/readme/sponsors/aws.svg" width="200" alt="AWS logosu"></a><br>
   <a href="https://aws.amazon.com/"><b>AWS</b></a>
 </td>
@@ -283,7 +272,7 @@ Destek tamamen isteğe bağlıdır; yıldız vermek, geri bildirim paylaşmak ve
 
 Vincent’ın yapay zekâ topluluğuna katılmak için aşağıdaki QR kodunu WeChat ile tarayın ve “宇宙常数” hesabını arkadaş olarak ekleyin. Ardından bu hesap sizi yapay zekâ uygulamaları, kodlama ve video üretimi üzerine sohbet edilen gruba davet edecektir.
 
-<a href="assets/wechat-group.png?v=contact-eb806142"><img src="assets/wechat-group.png?v=contact-eb806142" alt="宇宙常数 hesabını WeChat arkadaşı olarak ekleme QR kodu" width="400"></a>
+<a href="assets/wechat-group.png?v=contact-eb806142-v2"><img src="assets/wechat-group.png?v=contact-eb806142-v2" alt="宇宙常数 hesabını WeChat arkadaşı olarak ekleme QR kodu" width="400"></a>
 
 Bu QR kod bir arkadaş ekler; gruba doğrudan katılım sağlamaz. Telefonda görseli kaydedip WeChat’in Tara özelliğinde albümünüzden seçebilirsiniz.
 

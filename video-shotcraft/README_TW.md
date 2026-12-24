@@ -57,17 +57,6 @@
 <table>
 <tr>
 <td align="center" valign="middle" width="25%">
-  <a href="https://www.openlux.ai/register?channel=c_n68puogw"><img src="./assets/readme/sponsors/openlux.png" width="168" alt="OpenLux 標誌"></a><br>
-  <a href="https://www.openlux.ai/register?channel=c_n68puogw"><b>OpenLux</b></a>
-</td>
-<td>
-  <p>感謝 OpenLux 贊助本專案！OpenLux 是面向企業的一站式 AI 平臺，匯集全球主要供應商的領先 AI 模型，提供快速、穩定的服務與即時的技術支援。Claude、OpenAI 和 Gemini 模型的基本價格分別低至官方定價的 8.82%、4% 和 8%。</p>
-  <p>video-shotcraft 使用者專屬優惠：透過我們的推薦連結註冊，儲值最高可享 7.5% 折扣！</p>
-  <p><a href="https://www.openlux.ai/register?channel=c_n68puogw">立即註冊 OpenLux →</a></p>
-</td>
-</tr>
-<tr>
-<td align="center" valign="middle" width="25%">
   <a href="https://aws.amazon.com/"><img src="./assets/readme/sponsors/aws.svg" width="200" alt="AWS 標誌"></a><br>
   <a href="https://aws.amazon.com/"><b>AWS</b></a>
 </td>
@@ -296,7 +285,7 @@ Video Shotcraft 的搜尋與下載 CLI 為獨立實現。
 
 如需加入 Vincent 的 AI 交流群，請先用微信掃描下方 QR code，將「宇宙常数」加為好友，再由該帳號邀請你入群，一起交流 AI 應用、程式開發和影片創作。
 
-<a href="assets/wechat-group.png?v=contact-eb806142"><img src="assets/wechat-group.png?v=contact-eb806142" alt="宇宙常数 微信加入好友 QR code" width="400"></a>
+<a href="assets/wechat-group.png?v=contact-eb806142-v2"><img src="assets/wechat-group.png?v=contact-eb806142-v2" alt="宇宙常数 微信加入好友 QR code" width="400"></a>
 
 這是加入好友的 QR code，並非直接入群碼。使用手機瀏覽時，可先儲存圖片，再在微信「掃一掃」中從相簿選取。
 
