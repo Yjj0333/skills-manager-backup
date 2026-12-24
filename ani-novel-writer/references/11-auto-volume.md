@@ -2,6 +2,13 @@
 
 > 目标：作者确认当前卷计划与张力曲线后，由编排者（主智能体）循环调用 `auto-volume next`，把每一章派给**全新上下文**的 Writer / Critic 子智能体；能否提交、复审、收卷完全由 CLI 确定性状态机判定，不依赖子智能体记住规则。适用于 `scope: long` 的分卷长篇；`scope: short` 无分卷，仍走原单篇路径。
 
+## 零、目标锁与“真自动”硬门禁（必须最先执行）
+
+1. **锁定唯一目标书**：自动写文前必须先明确书名/路径/novelId。多书库或用户只说“第二卷/继续自动写”时，先运行 `node <novel_cli> books <vault-root>`，列出候选（书名｜路径｜novelId｜phase/currentVolume/nextChapter｜警告）并停下等待作者选择；不得按修改时间、卷号或目录名自动猜书/换书。上一轮已锁定的书，本轮续写必须沿用同一 novelId 与绝对路径；每次回复开头标明 `目标书：《书名》｜novelId｜路径`。
+2. **先体检再启动**：对锁定的 `<book-dir>` 运行 `auto-volume preflight <book-dir> --volume N`。只要 `ready:false`，就停下报告全部失败 `checks`（如 phase≠writing、currentVolume≠N、plan 未确认/过期、nextChapter 不在本卷首章、状态漂移等），请作者先处理；**绝不允许一边说“按 auto-volume”一边手工补写大纲/张力卡/正文/审查报告**。
+3. **唯一合法执行**：自动写文只能通过 `auto-volume start` → 循环 `auto-volume next` 返回的 `action`（write/repair/review/upload/close）→ `auto-volume submit/review/close`，并在 `.ani-novel/autorun/volume-NNN.yaml` 留下状态记录。没有 `ani-novel-auto-volume` Skill；自动写文属于 `ani-novel-writer`。不得把 `07_...新版正文` 等非标准目录或手写“审核通过”当作 auto-volume 产物；`books` 报 `STATE_DRIFT`、`STATE_INVALID_PHASE`、`NONSTANDARD_CHAPTER_DIRS`、`PLAN_NOT_CONFIRMED_OR_STALE` 或 `autorunRuns` 为空时，先停下核对目标书和状态迁移，不得继续写入。
+4. **作者确认不可代替**：`sync-hashes --confirm-plan`、`auto-volume start --confirm`、`advance-volume`、`set-phase completed` 必须由作者显式确认/执行；agent 不得静默代替。
+
 ## 一、边界（什么自动、什么绝不自动）
 
 - **起点**：`scope: long`、`phase: writing`、`approvalMode: milestone`，**当前卷**的计划与张力曲线已由作者确认（`confirmedPlan` 有效，见 `sync-hashes --confirm-plan`），且 `state.nextChapter` 正好是本卷第一章（`auto-volume` 只能从卷首启动，不接管半卷）。

@@ -176,6 +176,7 @@ const COMMAND_LIST = [
   "apply-verifier", "golden3-audit",
   "snapshot-draft", "list-drafts", "show-draft", "style-sample", "gacha-prompt",
   "rule-cards",
+  "books",
   "diagnose-tension", "verify-evidence", "split-reference", "radar-score",
   "adapt-proposal", "approve-adaptation", "stats", "export-txt",
   "market-scan", "market-status", "market-history", "market-context",
@@ -1377,6 +1378,120 @@ async function cmdRuleCards(positional, flags) {
   return { ...result, changed, statePath: layout.stateRel };
 }
 
+async function cmdBooks(positional) {
+  const root = path.resolve(positional[0] ?? ".");
+  let rootEntries;
+  try {
+    rootEntries = await readdir(root, { withFileTypes: true });
+  } catch (err) {
+    throw new CliError("INVALID_ARGS", `无法读取书库/项目根目录：${root}（${err.message}）`);
+  }
+  const candidateDirs = [];
+  const hasState = async (dir) => (await readOptional(path.join(dir, ".ani-novel/novel-state.yaml"))) !== null || (await readOptional(path.join(dir, "novel-state.yaml"))) !== null;
+  if (await hasState(root)) candidateDirs.push(root);
+  for (const e of rootEntries) {
+    if (e.isDirectory() && !e.name.startsWith(".")) candidateDirs.push(path.join(root, e.name));
+  }
+  const canonicalTop = new Set(["00_设定", "01_大纲", "02_正文", "03_台账", "04_资料与审查", "05_番茄上传版", "06_发布辅助", "06_番茄分卷上传版", "book", "volumes", "chapters", "workspace", "exports", ".obsidian", ".ani-novel"]);
+  const countChapterLike = async (dir, depth = 0) => {
+    if (depth > 2) return 0;
+    let entries = [];
+    try { entries = await readdir(dir, { withFileTypes: true }); } catch { return 0; }
+    let count = 0;
+    for (const e of entries) {
+      if (e.isDirectory()) count += await countChapterLike(path.join(dir, e.name), depth + 1);
+      else if (/^(?:第\d+章|chapter-\d+).*\.(?:md|txt)$/i.test(e.name)) count += 1;
+    }
+    return count;
+  };
+  const books = [];
+  for (const dir of candidateDirs) {
+    const obs = await readOptional(path.join(dir, ".ani-novel/novel-state.yaml"));
+    const std = await readOptional(path.join(dir, "novel-state.yaml"));
+    const raw = obs ?? std;
+    if (raw === null) continue;
+    let state;
+    try { state = parseYaml(raw) ?? {}; }
+    catch (err) {
+      books.push({ title: path.basename(dir), dir, novelId: null, warnings: [`STATE_UNREADABLE:${err.message}`] });
+      continue;
+    }
+    const layoutName = state.layout ?? (obs !== null ? "obsidian" : "standard");
+    const layout = getLayout(layoutName);
+    const warnings = [];
+    if (!["discovery", "writing", "completed"].includes(state.phase)) warnings.push(`STATE_INVALID_PHASE:${state.phase}`);
+    const chapterDir = path.join(dir, layout.chaptersDir);
+    let chapterNames = [];
+    try { chapterNames = await readdir(chapterDir); } catch { /* missing dir */ }
+    const nums = layoutName === "obsidian"
+      ? chapterNames.map((n) => /^第0*(\d+)章.*\.md$/i.exec(n)?.[1]).filter(Boolean).map(Number)
+      : chapterNames.map((n) => /^chapter-0*(\d+)\.md$/i.exec(n)?.[1]).filter(Boolean).map(Number);
+    const maxCanonical = nums.length ? Math.max(...nums) : 0;
+    const expectedCanonical = Math.max(0, (Number(state.nextChapter) || 1) - 1);
+    if (maxCanonical !== expectedCanonical) warnings.push(`STATE_DRIFT:canonicalChapters=${nums.length},max=${maxCanonical},nextChapter=${state.nextChapter}`);
+
+    // Confirmed-plan hash check (read-only).
+    let planConfirmed = false;
+    if (state.confirmedPlan && Number(state.confirmedPlan.volume) === Number(state.currentVolume)) {
+      const vp = await readOptional(path.join(dir, layout.volumePlanRel(state.currentVolume)));
+      const vc = await readOptional(path.join(dir, layout.volumeCurveRel(state.currentVolume)));
+      planConfirmed = Boolean(vp !== null && vc !== null && vp && vc && state.confirmedPlan.planSha256 === contentHash(vp) && state.confirmedPlan.curveSha256 === contentHash(vc));
+    }
+    if (!planConfirmed) warnings.push("PLAN_NOT_CONFIRMED_OR_STALE");
+
+    const extraChapterDirs = [];
+    let topEntries = [];
+    try { topEntries = await readdir(dir, { withFileTypes: true }); } catch { /* ignore */ }
+    for (const e of topEntries) {
+      if (!e.isDirectory() || e.name.startsWith(".") || canonicalTop.has(e.name)) continue;
+      const count = await countChapterLike(path.join(dir, e.name));
+      if (count > 0) extraChapterDirs.push({ name: e.name, chapterLikeFiles: count });
+    }
+    if (extraChapterDirs.length) warnings.push(`NONSTANDARD_CHAPTER_DIRS:${extraChapterDirs.map((x) => `${x.name}(${x.chapterLikeFiles})`).join("、")}`);
+
+    const autorunRuns = [];
+    const autorunDir = path.join(dir, ".ani-novel/autorun");
+    let arEntries = [];
+    try { arEntries = (await readdir(autorunDir)).filter((n) => /^volume-\d+\.ya?ml$/i.test(n)); } catch { /* none */ }
+    for (const name of arEntries) {
+      const arRaw = await readOptional(path.join(autorunDir, name));
+      if (arRaw === null) continue;
+      try {
+        const ar = parseYaml(arRaw) ?? {};
+        autorunRuns.push({ file: `.ani-novel/autorun/${name}`, volume: ar.volume ?? null, status: ar.status ?? null, cursorChapter: ar.cursor?.chapter ?? null, cursorAttempt: ar.cursor?.attempt ?? null });
+      } catch { autorunRuns.push({ file: `.ani-novel/autorun/${name}`, status: "unreadable" }); }
+    }
+    books.push({
+      title: state.title ?? path.basename(dir),
+      dir,
+      novelId: state.novelId ?? null,
+      layout: layoutName,
+      scope: state.scope ?? null,
+      phase: state.phase ?? null,
+      currentVolume: state.currentVolume ?? null,
+      nextChapter: state.nextChapter ?? null,
+      approvalMode: state.approvalMode ?? null,
+      planConfirmed,
+      stateUpdatedAt: state.updatedAt ?? null,
+      canonicalChapters: { count: nums.length, max: maxCanonical, expectedFromNextChapter: expectedCanonical },
+      nonstandardChapterDirs: extraChapterDirs,
+      autorunRuns,
+      warnings,
+    });
+  }
+  books.sort((a, b) => String(a.dir).localeCompare(String(b.dir), "zh-CN"));
+  return {
+    ok: true,
+    root,
+    count: books.length,
+    ambiguous: books.length > 1,
+    note: books.length > 1
+      ? "检测到多本书：未指定书名/路径时禁止自动选择或跨书续写；必须先让作者明确目标书（title/目录/novelId），并在后续回复/命令中固定同一本书。"
+      : "检测到的候选书见 books[]；自动写文前仍必须运行 auto-volume preflight 并取得作者确认。",
+    books,
+  };
+}
+
 async function cmdPref(positional, flags) {
   if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: pref <novel-dir> (--add --kind choice|like|dislike --value \"...\" [--scope novel|global] [--excerpt \"...\"] | --list [--limit 20] [--scope all|novel|global])");
   const novelDir = path.resolve(positional[0]);
@@ -1637,6 +1752,7 @@ const COMMANDS = {
   "style-sample": cmdStyleSample,
   "gacha-prompt": cmdGachaPrompt,
   "rule-cards": cmdRuleCards,
+  books: cmdBooks,
   pref: cmdPref,
   "diagnose-tension": cmdDiagnoseTension,
   "verify-evidence": cmdVerifyEvidence,

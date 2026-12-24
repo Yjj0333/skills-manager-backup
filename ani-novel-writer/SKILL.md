@@ -44,7 +44,7 @@ description: >-
 
 ## 高频 CLI 入口（`node <skill_dir>/scripts/novel_cli.mjs <cmd>`）
 
-- **开工 / 校验**：`init`（`--genre workplace` 持久化题材）、`status`、`sync-hashes`、`validate`、`sync-obsidian`、`set-genre`、`pref`
+- **开工 / 校验**：`books <vault-root>`（只读列出书库内候选书、novelId/状态/漂移/非标准目录/auto-volume 运行记录；多本时禁止自动选书）、`init`（`--genre workplace` 持久化题材）、`status`、`sync-hashes`、`validate`、`sync-obsidian`、`set-genre`、`pref`
 - **写章 / 验收 / 提交**：`assemble-context`（含预算/滚动记忆/下一章路标）、`build-prompt`（Writer/Critic/Verifier/Repair 合同）、`apply-verifier`（Critic→有限二审合并）、`golden3-audit`（黄金三章过签/留存诊断提示词）、`check-style`（返回 `repairInstructions`）、`check-overlap`（`--against N|all`）、`clean-draft`（清洗模型元信息）、`commit-chapter`（自动清洗并跑样式+字数门禁）
 - **快照 / 文风母本 / 抽卡**：`style-sample <dir> --set "<样章>"|--file <path>|--clear`（≤1600 字样章笔风母本，只注入 Writer/修复 Prompt）、`snapshot-draft/list-drafts/show-draft`（未采用/被拒草稿只读快照，保留最近 10 个；auto-volume 拒绝时自动保存）、`gacha-prompt --chapter N --focus opening|beats [--out-dir]`（显式开启才生成 A/B 候选提示词，不自动调用模型、不改稿）
 - **写作规则卡**：`rule-cards <dir> --list | --preset original-12|all|none | --enable id[,id] | --disable id[,id] | --only id[,id]`（默认不启用；`original-12` 为截图里的原始 12 张开启组合；写入 `novel-state.yaml`，注入 Writer/修复/Critic Prompt，硬规则优先）
@@ -64,9 +64,10 @@ description: >-
 - **只有参考书、想学结构或节奏** → `ani-novel-deconstruct`｜拆解参考书并提炼可迁移机制｜可直接复制：“拆解《参考书.txt》，只做结构拆解”
 - **已有选题候选但尚未定稿/缺大纲或设定** → `ani-novel-writer`｜选定选题并完成立项/双蓝图或总纲｜可直接复制：“选定第 1 个候选并推进立项大纲”
 - **大纲/总纲/卷规划已生成、等待作者确认** → `ani-novel-writer`｜作者确认后再写第 1 章或确认当前卷计划｜可直接复制：“确认大纲并写第 1 章”
+- **先锁定目标书（任何自动写文/续写前）** → 若书库有多本书且用户只说“第二卷/继续/自动写文”而未点名书：先运行 `node <skill_dir>/scripts/novel_cli.mjs books <vault-root>`，列出候选（书名｜路径｜novelId｜phase/currentVolume/nextChapter｜警告），**停下让作者选**；不得按修改时间/卷号/最近文件猜书。上一轮已锁定某书时必须沿用同一 `novelId + 绝对路径`，绝不因另一本书也有第 2 卷而切换。每轮回复开头写 `目标书：《书名》｜novelId：...｜路径：...`｜可直接复制：“写《书名》第 2 卷，锁定这本书不要再切换”
 - **新书授权全自动前三章** → `ani-novel-writer`｜仅在作者明确授权 `autonomous_opening` 时自动写第 1–3 章，写完立即停下并切回 `milestone`，不自动续写第 4 章｜可直接复制：“授权全自动前三章开书”
-- **想整卷自动写文** → `ani-novel-writer`｜先核对前置（`scope: long`、`phase: writing`、当前卷计划与曲线存在且 `nextChapter` 为本卷首章），请作者确认并运行 `sync-hashes --confirm-plan`，再 `auto-volume start --volume N --confirm [--verify-high]`；主智能体循环 `auto-volume next`：`write/repair` 派全新 Writer→独立 Critic→`submit`，`review` 按节点只读复审，`upload/close` 收尾，**停在 `awaiting_author` 等作者抽检**，绝不自动改卷计划/自动进下一卷｜可直接复制：“确认当前卷计划并启动第 1 卷整卷自动写作（开启二审）”
-- **auto-volume 运行中** → `ani-novel-writer`｜严格按 `next` 返回的 `action` 执行下一步（`write`/`repair`/`review`/`upload`/`close`），并把 `next` 给出的下一步写进 footer；若为 `paused`/`blocked` 或需要作者确认，先停下报告原因与 `lastIssues`/`lastRepairInstructions`，不得绕过｜可直接复制：“按 auto-volume next 返回的动作继续自动写作”
+- **想整卷自动写文（唯一合法执行方式）** → `ani-novel-writer`｜先把目标书锁定到绝对路径，运行 `books <vault-root>` 检查 `STATE_DRIFT` / `STATE_INVALID_PHASE` / `PLAN_NOT_CONFIRMED_OR_STALE` / `NONSTANDARD_CHAPTER_DIRS`，再运行 `novel_cli auto-volume preflight <book-dir> --volume N`；**只有 `ready:true` 才能继续**：请作者确认卷计划/曲线并运行 `sync-hashes <book-dir> --confirm-plan`，再 `auto-volume start <book-dir> --volume N --confirm [--verify-high]`。若 `ready:false`：立即停下，报告逐项 `checks`（如 phase 不是 writing、plan 未确认、nextChapter 不在卷首、状态漂移），**不得手写细纲/张力卡/正文/报告来冒充 auto-volume，也不得改到 `07_...` 非标准目录**；先请作者处理状态或确认规划｜可直接复制：“《书名》先做 auto-volume preflight，按检查项修正后由我确认计划再启动第 2 卷自动写作”
+- **auto-volume 运行中** → `ani-novel-writer`｜严格按 `next` 返回的 `action` 执行下一步（`write`/`repair`/`review`/`upload`/`close`），footer 写 `ani-novel-writer`（没有 `ani-novel-auto-volume` 这个 Skill）；若为 `paused`/`blocked` 或需要作者确认，先停下报告原因与 `lastIssues`/`lastRepairInstructions`/`snapshot`，不得绕过或跨卷｜可直接复制：“按 auto-volume next 返回的动作继续写《书名》”
 - **第 1–3 章刚提交/需要黄金三章检查** → `ani-novel-writer`｜跑 `golden3-audit` 生成过签/留存诊断提示词，待作者选条后走定向微修｜可直接复制：“给第 1–3 章做黄金三章诊断”
 - **单章草稿被预检或 Critic 拒绝** → `ani-novel-writer`｜按 `repairInstructions`/Critic 证据做定向微修并重新验收（不要催下一章）｜可直接复制：“按诊断指令修正本章并重新验收”
 - **单章已提交、未到批次/卷末节点** → `ani-novel-writer`｜继续写下一章（写完即停，按里程碑节奏）｜可直接复制：“继续写下一章”
