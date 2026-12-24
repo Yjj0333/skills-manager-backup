@@ -136,6 +136,7 @@
 | 5 | 扫描目录隔离 | `05_番茄上传版/` 内无整本合并包、目录表、脚本、封面等任何非章节杂项 |
 
 - `audit-upload` 已机检：短标题长度/文件名/首行/三处一致（部分，对照表需人工核）、Markdown 残留、单章字数、章号连续与重复、扫描目录隔离、全书破折号累计、`check-style` 硬红线（含专名复读与职场类对话占比）、`--final` 终章标记；`stats` 另输出跨章 `dashTotal`、`overallDialogueRatio`、`belowTargetChapters`、`avgChars`。人工只需补核对照表一致性、分卷大纲对应、《投稿前必查》9 条与前三章强冲突/真闭环等语义项。
+- **修复指令**：`audit-upload` 顶层返回 `repairInstructions[]`（逐章 `check-style` 的编号微修指令 + 文件/标题/目录/上传结构问题）与 `repairSummary`；只报告不改稿。修复后重跑 `audit-upload`，仍以 `passed:true` 与人工抽检为准（详见 [12-prompt-contracts.md](./12-prompt-contracts.md)）。
 - 任一项不通过：定位到具体章与项目，修正后重跑自检；涉及卷结构错位或大纲冲突回到 04/03 `replan`，不得“先上传再补”。
 - 辅助文件存放：`06_发布辅助/` 与 `05_番茄上传版/` 同级，不进入扫描；整本合并 TXT 可用 `export-txt` 输出至 `04_资料与审查/exports/` 或 `06_发布辅助/`。
 

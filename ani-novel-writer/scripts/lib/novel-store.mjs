@@ -27,6 +27,62 @@ export const KEBAB_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const SYNC_START = "<!-- ani-sync:start -->";
 export const SYNC_END = "<!-- ani-sync:end -->";
 export const DASHBOARD_REL = "00_作品总览.md";
+export const CONTEXT_BUDGET_DEFAULTS = Object.freeze({
+  maxChars: 32000,
+  rollingMemoryChars: 1500,
+  rollingMemoryEarliest: 2,
+  rollingMemoryRecent: 10,
+  previousTailChars: 2600,
+  previousFullIfShortChars: 5000,
+  maxCharacters: 10,
+  maxCharacterChars: 9000,
+  maxThreads: 10,
+  maxThreadsFinale: 16,
+  maxBlueprintChars: 6000,
+  maxWorldChars: 4000,
+  ledgerTailItems: 20,
+  nextRoadmapChapters: 2,
+  nextRoadmapEachChars: 220,
+  maxPreferences: 12,
+});
+
+function truncateMiddleText(text, maxChars, label) {
+  const raw = String(text ?? "");
+  const limit = Math.max(200, Math.floor(Number(maxChars) || 0));
+  if (raw.length <= limit) return { text: raw, truncated: false, originalChars: raw.length };
+  const headLen = Math.floor(limit * 0.68);
+  const tailLen = Math.max(1, limit - headLen);
+  return {
+    text: `${raw.slice(0, headLen)}\n\n……（上下文预算：${label}中段省略，仅保留前后锚点；完整文件以磁盘为准）……\n\n${raw.slice(-tailLen)}`,
+    truncated: true,
+    originalChars: raw.length,
+  };
+}
+
+function threadUrgency(thread, chapter) {
+  const from = Number(thread?.dueFrom);
+  const to = Number(thread?.dueTo);
+  if (Number.isFinite(to) && to < chapter) return { rank: 0, label: "已逾期" };
+  if (Number.isFinite(from) && Number.isFinite(to) && from <= chapter && chapter <= to) return { rank: 1, label: "回收期内" };
+  if (Number.isFinite(to) && to - chapter <= 2) return { rank: 1, label: "即将到期" };
+  if (Number.isFinite(from) || Number.isFinite(to)) return { rank: 2, label: "已排期" };
+  return { rank: 3, label: "未排期" };
+}
+
+function countOccurrences(haystack, needle) {
+  const text = String(haystack ?? "");
+  const key = String(needle ?? "").trim();
+  if (!key) return 0;
+  let count = 0;
+  let from = 0;
+  while (true) {
+    const idx = text.indexOf(key, from);
+    if (idx === -1) break;
+    count += 1;
+    from = idx + key.length;
+  }
+  return count;
+}
 
 export function getLayout(name = "standard") {
   if (name === "obsidian") {
@@ -625,6 +681,13 @@ export async function assembleChapterContext(novelDir, options = {}) {
     throw new CliError("INVALID_ARGS", `role 仅支持 writer 或 critic（收到：${role}）`);
   }
   const brief = options.brief ? String(options.brief).trim() : null;
+  const budgetCfg = { ...CONTEXT_BUDGET_DEFAULTS, ...(options.budget ?? {}) };
+  if (options.budgetChars !== undefined) budgetCfg.maxChars = Number(options.budgetChars);
+  if (!Number.isFinite(budgetCfg.maxChars) || budgetCfg.maxChars < 2000) {
+    throw new CliError("INVALID_ARGS", "context budget maxChars 须为不小于 2000 的数字");
+  }
+  const trimmed = [];
+  const dropped = [];
   const diskFiles = await listNovelDiskFiles(novelDir, layout);
 
   // Layer 3: chapterCard
@@ -632,10 +695,9 @@ export async function assembleChapterContext(novelDir, options = {}) {
   const vpRaw = await readOptional(path.join(novelDir, vpRel));
   const bpRaw = await readOptional(path.join(novelDir, layout.blueprintRel));
   const worldRaw = layout.worldRel ? await readOptional(path.join(novelDir, layout.worldRel)) : null;
-  let chapterCard = vpRaw ? extractChapterCardSection(vpRaw, chapter) : null;
-  if (!chapterCard && state.scope === "short" && bpRaw) {
-    chapterCard = extractChapterCardSection(bpRaw, chapter);
-  }
+  const planSource = vpRaw ?? (state.scope === "short" ? bpRaw : null);
+  let chapterCard = planSource ? extractChapterCardSection(planSource, chapter) : null;
+  if (!chapterCard && state.scope === "short" && bpRaw) chapterCard = extractChapterCardSection(bpRaw, chapter);
 
   // Layer 4: tensionWindow (N-1 .. N+1)
   const vcRaw = await readOptional(path.join(novelDir, layout.volumeCurveRel(state.currentVolume)));
@@ -644,46 +706,184 @@ export async function assembleChapterContext(novelDir, options = {}) {
     ? vc.points.filter((p) => p.chapter >= chapter - 1 && p.chapter <= chapter + 1).sort((a, b) => a.chapter - b.chapter)
     : [];
 
-  // Layer 5: globalDesign
+  // Layer 5: globalDesign（长设定按预算保留首尾锚点）
+  const bpTrim = truncateMiddleText(bpRaw ?? "", budgetCfg.maxBlueprintChars, "总纲/蓝图");
+  if (bpTrim.truncated) {
+    trimmed.push({ section: "globalDesign.blueprint", originalChars: bpTrim.originalChars, keptChars: bpTrim.text.length });
+  }
+  const worldTrim = truncateMiddleText(worldRaw ?? "", budgetCfg.maxWorldChars, "世界观");
+  if (worldTrim.truncated) {
+    trimmed.push({ section: "globalDesign.world", originalChars: worldTrim.originalChars, keptChars: worldTrim.text.length });
+  }
   const globalDesign = {
     blueprintRel: layout.blueprintRel,
-    blueprint: bpRaw ?? null,
-    ...(layout.worldRel ? { worldRel: layout.worldRel, world: worldRaw ?? null } : {}),
+    blueprint: bpRaw !== null ? bpTrim.text : null,
+    ...(bpTrim.truncated ? { blueprintTruncated: true, blueprintOriginalChars: bpTrim.originalChars } : {}),
+    ...(layout.worldRel ? {
+      worldRel: layout.worldRel,
+      world: worldRaw !== null ? worldTrim.text : null,
+      ...(worldTrim.truncated ? { worldTruncated: true, worldOriginalChars: worldTrim.originalChars } : {}),
+    } : {}),
   };
 
-  // Layer 8: previousChapter
+  // Prior chapter summaries and previous chapter tail (only chapters < N).
+  const priorEntries = [];
   let previousChapter = null;
-  if (chapter > 1) {
-    const prevRel = layout.findChapterRel(diskFiles, chapter - 1);
-    const prevRaw = prevRel ? await readOptional(path.join(novelDir, prevRel)) : null;
-    if (prevRaw !== null) {
-      previousChapter = { path: prevRel, content: stripFrontmatter(prevRaw) };
+  for (let k = 1; k < chapter; k += 1) {
+    const rel = layout.findChapterRel(diskFiles, k);
+    if (!rel) continue;
+    const raw = await readOptional(path.join(novelDir, rel));
+    if (raw === null) continue;
+    const parsed = parseFrontmatter(raw);
+    const fm = parsed.frontmatter ?? {};
+    const summary = String(fm.summary ?? "").trim().slice(0, 160);
+    const heading = (parsed.body.match(/^#{1,6}\s+([^\r\n]+)/)?.[1] ?? "").trim();
+    if (summary) priorEntries.push({ chapter: k, title: heading || `第${k}章`, summary });
+    if (k === chapter - 1) {
+      const clean = stripFrontmatter(raw);
+      const shouldTruncate = clean.length > budgetCfg.previousFullIfShortChars && clean.length > budgetCfg.previousTailChars;
+      const content = shouldTruncate ? clean.slice(-budgetCfg.previousTailChars) : clean;
+      previousChapter = {
+        path: rel,
+        content,
+        summary: summary || null,
+        truncated: shouldTruncate,
+        originalChars: clean.length,
+        ...(shouldTruncate ? { retainedTailChars: content.length } : {}),
+      };
+      if (shouldTruncate) trimmed.push({ section: "previousChapter", originalChars: clean.length, keptChars: content.length, strategy: "tail" });
     }
   }
 
-  // Layer 6: characters (include all if <= 30,000 chars, else filter to referenced)
+  // Rolling memory: earliest anchors + recent summaries, capped by chars.
+  const chosenIdx = [];
+  const earliestCount = Math.min(Number(budgetCfg.rollingMemoryEarliest) || 0, priorEntries.length);
+  for (let i = 0; i < earliestCount; i += 1) chosenIdx.push(i);
+  for (let i = Math.max(earliestCount, priorEntries.length - (Number(budgetCfg.rollingMemoryRecent) || 0)); i < priorEntries.length; i += 1) {
+    if (!chosenIdx.includes(i)) chosenIdx.push(i);
+  }
+  chosenIdx.sort((a, b) => a - b);
+  const lineFor = (e) => `第${e.chapter}章${e.title && e.title !== `第${e.chapter}章` ? `《${e.title}》` : ""}：${e.summary}`;
+  const renderMemory = (idx) => {
+    const lines = [];
+    for (let j = 0; j < idx.length; j += 1) {
+      if (j > 0 && idx[j] > idx[j - 1] + 1) lines.push("……（中段章节摘要已归档，仅保留开篇锚点与近期进展）……");
+      lines.push(lineFor(priorEntries[idx[j]]));
+    }
+    return lines.join("\n");
+  };
+  let memoryIdx = [...chosenIdx];
+  let rollingText = renderMemory(memoryIdx);
+  while (rollingText.length > budgetCfg.rollingMemoryChars && memoryIdx.length > earliestCount) {
+    // Drop the oldest recent summary first; keep the earliest anchors.
+    memoryIdx.splice(earliestCount, 1);
+    rollingText = renderMemory(memoryIdx);
+  }
+  if (rollingText.length > budgetCfg.rollingMemoryChars) {
+    rollingText = rollingText.slice(-budgetCfg.rollingMemoryChars);
+    trimmed.push({ section: "rollingMemory", originalChars: renderMemory(memoryIdx).length, keptChars: rollingText.length, strategy: "tail" });
+  }
+  const rollingMemory = {
+    entries: memoryIdx.map((i) => priorEntries[i]),
+    totalSummarizedChapters: priorEntries.length,
+    omittedCount: priorEntries.length - memoryIdx.length,
+    text: rollingText,
+  };
+  if (rollingMemory.omittedCount > 0) dropped.push({ section: "rollingMemory", omittedSummaries: rollingMemory.omittedCount });
+
+  // Next 1-2 chapter cards as read-only roadmap (direction only, no scene spoilers beyond the card).
+  const roadmapItems = [];
+  if (planSource) {
+    for (let k = chapter + 1; k <= chapter + budgetCfg.nextRoadmapChapters; k += 1) {
+      const section = extractChapterCardSection(planSource, k);
+      if (!section) continue;
+      const compact = section.replace(/^#{1,6}[^\r\n]*\r?\n?/, "").replace(/\s+/g, " ").trim().slice(0, budgetCfg.nextRoadmapEachChars);
+      if (compact) roadmapItems.push({ chapter: k, summary: compact });
+    }
+  }
+  const nextRoadmap = {
+    chapters: roadmapItems,
+    text: roadmapItems.map((r) => `第${r.chapter}章路标：${r.summary}`).join("\n"),
+  };
+
+  // Layer 7: ledger + selected unresolved threads (urgent/overdue first).
+  const ledgerRaw = await readOptional(path.join(novelDir, layout.ledgerRel));
+  const parsedLedger = ledgerRaw ? parseYaml(ledgerRaw) : {};
+  const allThreads = (parsedLedger?.openThreads ?? []).filter((t) => t.status !== "resolved");
+  const rankedThreads = allThreads
+    .map((t, i) => ({ t, i, urgency: threadUrgency(t, chapter) }))
+    .sort((a, b) => a.urgency.rank - b.urgency.rank
+      || ((Number.isFinite(Number(a.t.dueTo)) ? Number(a.t.dueTo) : Number.MAX_SAFE_INTEGER) - (Number.isFinite(Number(b.t.dueTo)) ? Number(b.t.dueTo) : Number.MAX_SAFE_INTEGER))
+      || ((Number(a.t.introducedChapter) || 0) - (Number(b.t.introducedChapter) || 0))
+      || (a.i - b.i));
+  const threadCap = options.finalChapter === true ? budgetCfg.maxThreadsFinale : budgetCfg.maxThreads;
+  const unresolvedThreads = rankedThreads.slice(0, threadCap).map((x) => ({ ...x.t, urgency: x.urgency.label }));
+  if (rankedThreads.length > unresolvedThreads.length) {
+    dropped.push({ section: "ledger.unresolvedThreads", total: rankedThreads.length, kept: unresolvedThreads.length, strategy: "urgency" });
+  }
+  const tailItems = (arr) => (Array.isArray(arr) ? arr.slice(-budgetCfg.ledgerTailItems) : arr);
+  const ledger = {
+    ...parsedLedger,
+    openThreads: Array.isArray(parsedLedger.openThreads) ? parsedLedger.openThreads : [],
+    unresolvedThreads,
+    ...(Array.isArray(parsedLedger.timeline) ? { timeline: tailItems(parsedLedger.timeline) } : {}),
+    ...(Array.isArray(parsedLedger.continuity) ? { continuity: tailItems(parsedLedger.continuity) } : {}),
+  };
+  if (Array.isArray(parsedLedger.timeline) && parsedLedger.timeline.length > budgetCfg.ledgerTailItems) {
+    trimmed.push({ section: "ledger.timeline", originalItems: parsedLedger.timeline.length, keptItems: budgetCfg.ledgerTailItems, strategy: "tail" });
+  }
+  if (Array.isArray(parsedLedger.continuity) && parsedLedger.continuity.length > budgetCfg.ledgerTailItems) {
+    trimmed.push({ section: "ledger.continuity", originalItems: parsedLedger.continuity.length, keptItems: budgetCfg.ledgerTailItems, strategy: "tail" });
+  }
+
+  // Layer 6: characters — always all if small; otherwise rank by chapter references + core tags.
   const charFiles = [];
   const charPrefix = `${layout.charactersDir}/`;
-  let totalCharSize = 0;
   for (const rel of diskFiles.filter((p) => p.startsWith(charPrefix) && p.endsWith(".md"))) {
     const content = await readOptional(path.join(novelDir, rel));
     if (content === null) continue;
     const id = extractCharacterId(rel, content, layout) ?? path.basename(rel, ".md");
     const name = extractCharacterDisplayName({ id, content });
-    totalCharSize += content.length;
     charFiles.push({ id, name, path: rel, content });
   }
+  const refParts = [
+    brief ?? "",
+    chapterCard ?? "",
+    previousChapter?.content ?? "",
+    nextRoadmap.text,
+    unresolvedThreads.map((t) => `${t.text ?? ""} ${t.title ?? ""}`).join("\n"),
+  ];
+  const refText = refParts.join("\n");
+  const totalCharSize = charFiles.reduce((sum, c) => sum + c.content.length, 0);
   let characters = charFiles;
-  if (totalCharSize > 30_000) {
-    const refText = `${chapterCard ?? ""}\n${previousChapter?.content ?? ""}`;
-    characters = charFiles.filter((c) => refText.includes(c.name) || refText.includes(c.id));
+  let characterMode = "all";
+  if (totalCharSize > budgetCfg.maxCharacterChars) {
+    characterMode = "relevant";
+    const rankedChars = charFiles.map((c, i) => {
+      const fm = parseFrontmatter(c.content).frontmatter ?? {};
+      const tags = Array.isArray(fm.tags) ? fm.tags : String(fm.tags ?? "").split(/[,，\s]+/);
+      const roleText = `${tags.join(" ")} ${fm.role ?? ""} ${fm.角色 ?? ""}`;
+      const aliases = [
+        ...(Array.isArray(fm.aliases) ? fm.aliases : String(fm.aliases ?? fm["别名"] ?? "").split(/[,，、\s]+/)),
+      ].map((x) => String(x ?? "").trim()).filter(Boolean);
+      const keys = [...new Set([c.name, c.id, ...aliases].filter(Boolean))];
+      const hits = keys.reduce((sum, k) => sum + countOccurrences(refText, k), 0);
+      const isCore = /主角|女主|男主|核心/.test(roleText);
+      return { c, i, hits, isCore, score: (isCore ? 1000 : 0) + hits * 10 - i * 0.001 };
+    }).sort((a, b) => b.score - a.score);
+    const selected = [];
+    let used = 0;
+    for (const row of rankedChars) {
+      if (selected.length >= budgetCfg.maxCharacters) break;
+      if (selected.length > 0 && used + row.c.content.length > budgetCfg.maxCharacterChars) continue;
+      selected.push(row);
+      used += row.c.content.length;
+    }
+    characters = selected.sort((a, b) => a.i - b.i).map((x) => x.c);
   }
-
-  // Layer 7: ledger
-  const ledgerRaw = await readOptional(path.join(novelDir, layout.ledgerRel));
-  const parsedLedger = ledgerRaw ? parseYaml(ledgerRaw) : {};
-  const unresolvedThreads = (parsedLedger?.openThreads ?? []).filter((t) => t.status !== "resolved");
-  const ledger = { ...parsedLedger, unresolvedThreads };
+  if (characters.length < charFiles.length) {
+    dropped.push({ section: "characters", total: charFiles.length, kept: characters.length, strategy: "relevance" });
+  }
 
   // Layer 9: activeAdaptations + recentPreferences
   const adaptPrefix = `${layout.adaptationsDir}/`;
@@ -731,7 +931,7 @@ export async function assembleChapterContext(novelDir, options = {}) {
     }
   }
 
-  const prefResult = await listPreferences(novelDir, { limit: 20 });
+  const prefResult = await listPreferences(novelDir, { limit: budgetCfg.maxPreferences });
   const recentPreferences = prefResult.signals;
 
   const layers = {
@@ -743,19 +943,43 @@ export async function assembleChapterContext(novelDir, options = {}) {
       layout: layout.name,
       scope: state.scope,
       nextChapter: state.nextChapter,
+      genre: state.genre ?? null,
     },
     brief,
     chapterCard,
     tensionWindow,
+    nextRoadmap,
     globalDesign,
     characters,
     ledger,
+    rollingMemory,
     previousChapter,
     activeAdaptations,
     recentPreferences,
   };
   const totalChars = JSON.stringify(layers).length;
-  return { ok: true, role, chapter, layers, skippedAdaptations, totalChars };
+  const overBudget = totalChars > budgetCfg.maxChars;
+  const budget = {
+    maxChars: budgetCfg.maxChars,
+    totalChars,
+    overBudget,
+    trimmed,
+    dropped,
+    sections: {
+      rollingMemoryChars: rollingText.length,
+      previousChapterChars: previousChapter?.content?.length ?? 0,
+      charactersChars: characters.reduce((sum, c) => sum + c.content.length, 0),
+      charactersMode: characterMode,
+      charactersSelected: characters.length,
+      charactersTotal: charFiles.length,
+      unresolvedThreadsTotal: allThreads.length,
+      unresolvedThreadsSelected: unresolvedThreads.length,
+      nextRoadmapChapters: roadmapItems.length,
+      globalDesignChars: JSON.stringify(globalDesign).length,
+      ledgerChars: JSON.stringify(ledger).length,
+    },
+  };
+  return { ok: true, role, chapter, layers, skippedAdaptations, totalChars, budget };
 }
 
 export async function renderObsidianDashboard(novelDir, state, layout, existing = null) {

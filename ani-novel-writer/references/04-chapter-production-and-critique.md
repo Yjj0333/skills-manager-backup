@@ -34,6 +34,16 @@ node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role criti
 8. **上一章稳定正文（仅用于承接）**：`N > 1` 时读取上一章正文（至少完整读清结尾与结果），严禁复制、近似改写或重新表演上一章主体内容。
 9. **本章生效的已批准机制迁移约束（如有）**：注入 `status === "approved"` 且覆盖第 `N` 章的 `constraints.writing`（Writer）与 `constraints.review` + `doNotCopy`（Critic）。
 
+**上下文预算（P0，`assemble-context` 自动执行）**：原九层权威上下文保持不变，但 `assembleChapterContext()` 会按预算裁剪并把元数据记入 `budget`（详见 [12-prompt-contracts.md](./12-prompt-contracts.md)）：
+
+- `layers.rollingMemory`：只用 `<N` 章已提交 frontmatter `summary`，保留最早 2 条 + 最近 10 条，总长约 ≤1500 字；文章摘要缺失不编造。
+- `layers.previousChapter`：上一章 ≤5000 字保留全文；更长时只保留结尾约 2600 字，并带 `truncated:true / originalChars`；不要把截断当成情节缺失。
+- `layers.characters`：人物卡总量 ≤9000 字时全带；超过时按“主角/核心标签 + 本章章节卡/上一章结尾/下一章路标/未回收伏笔命中”排序，最多 10 人且总量 ≤9000 字。
+- `layers.ledger.unresolvedThreads`：普通章最多 10 条、`--final` 最多 16 条；按“已逾期 → 回收期内/即将到期 → 已排期 → 未排期”排序（账本可选 `dueFrom/dueTo`）；`timeline/continuity` 只带最近 20 条，`worldRules/characters/decisions` 保留。
+- `layers.nextRoadmap`：下一至两章章节卡压成每章 ≤220 字的只读路标，**只控制章尾钩子与伏笔方向，禁止提前写完**。
+- 总纲/世界观超长时保留首尾锚点（默认各 6000/4000 字并标注省略）；完整文件始终以磁盘为准。
+- 返回 `budget:{maxChars,totalChars,overBudget,trimmed[],dropped[],sections}`；`overBudget=true` 时调高 `--budget-chars` 或精简历史台账，不能把预算裁剪当作账本缺失。上下文组装本身不调用模型、不扣点数。
+
 ## 三、写前节拍（Beats）与去 AI 味正文规范
 
 ### Step A：落笔前先列 3–5 个场景节拍（Beats）
@@ -118,7 +128,8 @@ node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role criti
   - `--novel <novel-dir>` 会自动读取持久化题材并汇总人物卡/台账/`.ani-novel/entity-names.yaml` 专名做复读检测；`--names`、`--names-file` 可临时补充；`--final` 仅在确为全书终章时声明，用于放行标题中的结局标记。
   - **判定口径**：`passed: false` 时 Critic **不得直接 `accepted`**，须按 warnings 逐条给出修法并判 `repair`（若问题源于章节目标或结构则判 `replan`）；唯一例外是确属人物台词的结尾句或必要的反讽引用，Critic 可保留，但须在 `issues` 中附原文与理由，且全章最多保留 1 处。`advisories` 仅作局部润色参考，由 Critic 结合语境决定是否处理。
   - **门禁参数治理**：`check-overlap --threshold`（默认 0.6）与 `check-style --max-similes-per-1k`（默认 3）只允许在需要更严格时调低，严禁调高以绕过红线；`commit-chapter --force-unconfirmed` 仅限作者明确知情的故障恢复场景，并须在交付中披露跳过原因与警告。任何旁路参数都不得表述为“已通过门禁”。
-  - **提交硬门禁**：`commit-chapter` 除校验 Critic `accepted`、卷计划确认与防复演外，会**自动重跑** `analyzeProseStyle`（含持久化题材、专名复读）并校验单章字数：任一 `warnings` 未清零抛 `CHAPTER_STYLE_REJECTED`，字数超出硬区间 `1800–2500`（目标 `2000–2500`）抛 `CHAPTER_LENGTH_OUT_OF_RANGE`，均退出码 2、不写任何文件；`1800–1999` 字放行但记入 `warnings`。`--title` 与草稿标题都参与大结局标记检查，真终章须显式加 `--final`；`--overlap-window <N|all>` 可扩大防复演比对窗口（默认 1）。
+- **提交硬门禁**：`commit-chapter` 除校验 Critic `accepted`、卷计划确认与防复演外，会**自动重跑** `analyzeProseStyle`（含持久化题材、专名复读）并校验单章字数：任一 `warnings` 未清零抛 `CHAPTER_STYLE_REJECTED`，字数超出硬区间 `1800–2500`（目标 `2000–2500`）抛 `CHAPTER_LENGTH_OUT_OF_RANGE`，均退出码 2、不写任何文件；`1800–1999` 字放行但记入 `warnings`。`--title` 与草稿标题都参与大结局标记检查，真终章须显式加 `--final`；`--overlap-window <N|all>` 可扩大防复演比对窗口（默认 1）。
+- **`repairInstructions`（P0）**：`check-style` 返回 `repairInstructions[]`（`{id,severity,rule,quote,problem,fixDirection,repairTask?}`，按 high→medium→low 排序）与 `repairSummary`；`check-overlap` 失败详情、`commit-chapter` 的 `details`、`audit-upload` 顶层同样返回 `repairInstructions`。`auto-volume next` 在 `action:"repair"` 时返回 `lastRepairInstructions` 并在 `lastIssues` 带上可读指令行；原 `warnings/passed/maxRepair` 语义不变。
 
 ### 2. 三态裁决与检查清单
 
@@ -144,13 +155,17 @@ node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role criti
 ## 五、质量重写循环（最多 2 次）
 
 ```text
-3–5 Beats → Writer 正稿 →[可选：导入去 AI 味 Skill 草稿级润色并重跑预检]→ 预检(check-overlap + check-style + 番茄上传版 5 项自检，未过先由 Writer 修到通过) → 独立 Critic
+3–5 Beats → Writer 正稿 →[可选：导入去 AI 味 Skill 草稿级润色] → clean-draft（可选；commit 也会自动清洗）→ 预检(check-overlap + check-style + 番茄上传版 5 项自检)
+  ├─ 预检未过 → 按 repairInstructions 定向微修（字数不足 expand / 字数超出 trim / 其余 repair；只改本章、不改既定事实）→ 重跑预检
+  └─ 预检通过 → 独立 Critic
   ├─ accepted → 原子提交 + 同步 Obsidian 台账 + 生成/更新番茄上传版 TXT 与对照表 + 输出摘要与台账更新
   └─ repair / replan（未满 2 次）→ 保留上下文 + 上轮 Critic 证据重写 → 重新独立验收
         └─ 第 2 次重写仍未通过 → 立即停止，保留此前稳定章节，报告证据与卡点
 ```
 
 - `repair` 保留已成立事件结果修局部问题；`replan` 重组本章目标/阻力/转折/因果/钩子彻底重写。绝不放宽 `accepted` 标准，绝不靠删短或回避冲突蒙混过关。
+- **P0 提示词与微修入口（详见 [12-prompt-contracts.md](./12-prompt-contracts.md)）**：`novel_cli build-prompt <novel-dir> --role writer --task write_chapter --chapter N --out prompt.md` 从当前状态生成完整 Writer 合同（`--role critic --draft ...` 生成 Critic 合同；`--role verifier --draft ... --issues ...` 生成二审合同；`--task repair|expand|trim --draft ... --repairs ...` 生成定向修复提示词）。预检失败时优先用 `check-style` 的 `repairInstructions` 做**提交前定向微修**：低字数 `expand` 仅紧接最后一句补写当前章缺口、不重复前文不推进下一章；高字数 `trim` 只收紧到目标区间并保留事件因果、台词、反转与钩子；其余 `repair` 只改清单点名的局部并以原稿为底。微修后重跑 `check-style`/`check-overlap`，仍须独立 Critic 验收；微修不改变“写完即停”，也不替代 `commit-chapter` 门禁或放宽 `maxRepair`。
+- **模型输出清洗**：`clean-draft <draft> [--out <path>]` 会剥离整段代码围栏、`<think>` 推理块、开头“以下是修改后的正文”、结尾自检/字数统计/`（本章完）`、泄露的检查清单行与正文 Markdown 粗体；保留合法 frontmatter 与 `## 第N章` 标题。若清洗会使正文骤减（原文 ≥300 非空白字而清洗后 <max(300, 65%)）则放弃并返回 `skipped:true`。`commit-chapter` 会自动调用同一清洗器并在 `draftCleaning` 中披露，随后仍以清洗后的正文重跑全部红线/字数/防复演校验。
 
 ## 六、原子提交与对话交付格式
 

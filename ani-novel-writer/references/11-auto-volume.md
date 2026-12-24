@@ -51,6 +51,7 @@ loop:
 
 - **子智能体契约**：Writer 只产出章节草稿与短标题，不得自己声称“已通过”；Critic 只出 verdict 与证据，不得直接改正文。两者的输出都不承担门禁职责。
 - **单章最多重写**：`maxRepair` 默认 2（首次草稿 + 最多 2 次重写），`submit` 失败会累计 `cursor.attempt`；超过上限立即 `blocked`（`MAX_REPAIR_EXCEEDED`），保留稳定章节不落盘。
+- **P0 定向修复交接**：`next` 返回 `action:"repair"` 时除 `lastIssues` 外还返回 `lastRepairInstructions`（来自 `check-style`/`check-overlap`/字数门禁的编号指令，已由 `auto-volume submit` 写入运行记录）。Writer 可用 `novel_cli build-prompt <novel-dir> --role writer --task repair|expand|trim --chapter N --draft <draft> --repairs <repair-instructions.json>` 生成定向修复提示词；`commit-chapter` 会自动 `clean-draft` 并重跑全部门禁。`repairInstructions` 只是可执行修法，不替代 Critic 验收，也不改变 `maxRepair`/状态机阻断规则。
 - **章节提交契约**：沿用 04 的 Critic JSON（`verdict: accepted` 才可提交，`replan` 直接停机交作者）；`commit-chapter` 自动复核正文 1800–2500 字、`check-style` warnings 清零、与最近 `overlap-window` 章（默认 10，可 `all`）防复演、专名复读、持久化题材的职场类阈值；任何一项不过都不写任何文件。
 - **短标题**：`submit` 强校验 `12–20` 字（低于 12 或超过硬上限 20 直接拒绝；17–20 字给 warning）；禁 Windows 非法字符与换行；禁带 `第N章` 前缀；非全书终卷禁 `（大结局）/（完）/（全书完）`。只有 `--final-volume` 声明的终卷最后一章可用结局标记与 `--final`。
 - **上传版**：`submit` 成功提交内部正文后，立即从内部正文剥壳生成 `05_番茄上传版/第N卷 卷名/第NNN章_短标题.txt`（首行 `第N章 短标题` + 空行 + 纯正文），并同步 `06_发布辅助/目录与分章对照表.md` 对应行。内部正文是唯一事实源，上传版不独立改写文字。

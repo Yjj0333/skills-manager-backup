@@ -157,6 +157,7 @@ export async function auditFanqieUpload(novelDir, options = {}) {
         dialogueChars: style.dialogueChars,
         dialogueRatio: style.dialogueRatio,
         styleWarnings: style.warnings,
+        styleRepairs: style.repairInstructions,
         markerHits: FORBIDDEN_ENDING_MARKERS.filter((m) => title.includes(m)),
       });
     }
@@ -201,6 +202,62 @@ export async function auditFanqieUpload(novelDir, options = {}) {
     addIssue(issues, "BOOK_DASH_TOTAL_EXCEEDED", FANQIE_UPLOAD.uploadDirName, `全书破折号累计 ${dashTotal} 处，超过全书红线 ≤${DASH_LIMIT.book} 处。`, { dashTotal, bookLimit: DASH_LIMIT.book });
   }
 
+  const fixHints = {
+    UNEXPECTED_ROOT_ENTRY: "上传扫描目录只留卷子文件夹；目录表、整本合并 TXT、脚本、封面等移到同级 06_发布辅助/。",
+    INVALID_VOLUME_DIR: "把卷目录改为「第N卷 卷名」格式（阿拉伯数字序号开头）。",
+    UNEXPECTED_ENTRY: "卷目录内只保留单章 .txt 文件；把辅助文件/子目录移出上传扫描目录。",
+    INVALID_FILENAME: "单章文件改名为「第NNN章_短标题.txt」（三位零填充、下划线分隔）。",
+    INVALID_FIRST_LINE: "TXT 首行改为「第N章 短标题」纯文本（无 Markdown #、无多余前缀），空一行后接正文。",
+    CHAPTER_MISMATCH: "统一文件名中的三位章号与首行第N章章号，全书章号连续递增。",
+    TITLE_MISMATCH: "统一文件名短标题与 TXT 首行短标题，保持与内部正文标题一致。",
+    TITLE_TOO_LONG: "把短标题压到 12–16 字（硬上限 20，绝不超过番茄 25 字截断线），同步更新文件名、首行与对照表。",
+    TITLE_OVER_HARD_MAX: "把短标题压到 12–16 字（硬上限 20），同步更新文件名、首行与对照表。",
+    MARKDOWN_RESIDUE: "剥离 #/##、引用、粗体、代码块、双链等 Markdown 残留，上传版只保留纯文本正文。",
+    CHAPTER_TOO_SHORT: "对本章做定向补写：紧接最后一句补足当前章冲突/动作细节/钩子到 2000–2500 字，不重复前文、不推进下一章。",
+    CHAPTER_TOO_LONG: "对本章做定向精简：删重复渲染、废话副词与解释性旁白，收紧到 2000–2500 字，保留事件因果、台词、反转与钩子。",
+    ENDING_MARKER_FORBIDDEN: "非全书终章删除短标题中的大结局/完本标记；只有作者声明的全书终章才传 --final。",
+    DUPLICATE_CHAPTER: "删除重复章号文件，保留唯一稳定正文对应的上传版。",
+    CHAPTER_GAP: "补齐缺失章号的已提交正文与上传版，确保全书章号连续无缺口。",
+    BOOK_DASH_TOTAL_EXCEEDED: "定位破折号所在章节并逐处改为句号/逗号/拆句，使全书累计 ≤4 处、单章 0 处。",
+    NO_CHAPTERS: "先在 05_番茄上传版/<卷文件夹>/ 生成符合命名规则的单章 TXT。",
+  };
+  const repairInstructions = [];
+  for (const it of issues) {
+    if (it.code === "STYLE_WARNING") continue; // enriched below with quote/fix from analyzeProseStyle
+    repairInstructions.push({
+      severity: it.severity === "error" ? "high" : "medium",
+      rule: it.code,
+      file: it.path,
+      chapter: it.chapter ?? undefined,
+      quote: "",
+      problem: it.message,
+      fixDirection: fixHints[it.code] ?? "按检查信息修正对应章节/目录后重新运行 audit-upload。",
+    });
+  }
+  for (const c of parsed) {
+    for (const rep of c.styleRepairs ?? []) {
+      repairInstructions.push({
+        ...rep,
+        file: c.relPath,
+        chapter: c.chapter,
+      });
+    }
+  }
+  for (const w of warnings) {
+    repairInstructions.push({
+      severity: "low",
+      rule: w.code,
+      file: w.path,
+      chapter: w.chapter ?? undefined,
+      quote: "",
+      problem: w.message,
+      fixDirection: fixHints[w.code] ?? "按警告信息微调后重新运行 audit-upload。",
+    });
+  }
+  const sevRank = { high: 0, medium: 1, low: 2 };
+  repairInstructions.sort((a, b) => (sevRank[a.severity] ?? 9) - (sevRank[b.severity] ?? 9));
+  repairInstructions.forEach((x, i) => { x.id = `U${i + 1}`; });
+
   return {
     ok: true,
     passed: issues.length === 0,
@@ -231,5 +288,12 @@ export async function auditFanqieUpload(novelDir, options = {}) {
     })),
     issues,
     warnings,
+    repairInstructions,
+    repairSummary: {
+      total: repairInstructions.length,
+      high: repairInstructions.filter((x) => x.severity === "high").length,
+      medium: repairInstructions.filter((x) => x.severity === "medium").length,
+      low: repairInstructions.filter((x) => x.severity === "low").length,
+    },
   };
 }

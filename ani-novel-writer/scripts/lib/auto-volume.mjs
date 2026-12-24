@@ -709,6 +709,7 @@ async function evaluateNext(novelDir, state, layout, run, { persist = true } = {
     completedChapters: completed,
     isFinalChapterOfVolume: cursorChapter === finalChapter,
     lastIssues: attempting ? run.lastIssues : [],
+    lastRepairInstructions: attempting ? (run.lastRepairInstructions ?? []) : [],
     shortTitleRule: `短标题（不含“第N章”前缀）${FANQIE_TITLE.min}–${FANQIE_TITLE.targetMax} 字，硬上限 ${FANQIE_TITLE.hardMax} 字；非全书终章禁 ${FORBIDDEN_ENDING_MARKERS.join("/")}；文件名/首行/对照表三处一致。`,
     overlapWindow: run.policy.overlapWindow,
     styleGate: `正文 ${CHAPTER_LENGTH.hardMin}–${CHAPTER_LENGTH.hardMax} 字（目标 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax}），check-style warnings 必须清零，破折号单章 ${DASH_LIMIT.perChapter} 处。`,
@@ -752,16 +753,21 @@ async function recordRepairableFailure(novelDir, run, failure) {
   const attempt = Number(run.cursor.attempt ?? 0) + 1;
   const maxRepair = Number(run.policy.maxRepair ?? DEFAULT_MAX_REPAIR);
   run.cursor.attempt = attempt;
+  const repairInstructions = Array.isArray(failure.repairInstructions) ? failure.repairInstructions.slice(0, 60) : [];
+  run.lastRepairInstructions = repairInstructions;
+  const repairLines = repairInstructions.map((r, i) => `[${r.id ?? `R${i + 1}`}][${r.severity ?? "info"}] ${r.rule ?? "修复"}：${r.problem ?? ""}${r.quote ? `（原文：${r.quote}）` : ""} → ${r.fixDirection ?? ""}`);
   run.lastIssues = [
+    ...repairLines,
     ...(Array.isArray(failure.warnings) ? failure.warnings : []),
     ...(Array.isArray(failure.issues)
       ? failure.issues.map((item) => (typeof item === "string" ? item : JSON.stringify(item)))
       : []),
     failure.message,
-  ].filter(Boolean).slice(0, 30);
+  ].filter(Boolean).slice(0, 60);
   run.lastFailure = {
     code: failure.code,
     message: failure.message,
+    repairSummary: failure.repairSummary ?? null,
     at: new Date().toISOString(),
     attempt,
   };
@@ -889,6 +895,8 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
         message: err.message,
         warnings: err.details?.warnings ?? [],
         issues: err.details?.issues ?? [],
+        repairInstructions: err.details?.repairInstructions ?? [],
+        repairSummary: err.details?.repairSummary ?? null,
       };
       const bookkeeping = await recordRepairableFailure(novelDir, run, failure);
       throw new CliError(
@@ -903,6 +911,7 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
           runStatus: run.status,
           pausedReason: run.pausedReason ?? null,
           lastIssues: run.lastIssues,
+          lastRepairInstructions: run.lastRepairInstructions ?? [],
         },
         2,
       );

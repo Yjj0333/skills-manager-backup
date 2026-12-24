@@ -87,6 +87,8 @@ import {
 import { CHAPTER_LENGTH, DASH_LIMIT, PLATFORM_RULES_VERSION } from "./lib/platform-rules.mjs";
 import { collectEntityNames, resolveNameList } from "./lib/entity-names.mjs";
 import { auditFanqieUpload } from "./lib/upload-audit.mjs";
+import { cleanDraft } from "./lib/draft-cleaning.mjs";
+import { PROMPT_CONTRACT_VERSION, buildPromptContract } from "./lib/prompt-contracts.mjs";
 import {
   autoAbort,
   autoClose,
@@ -112,14 +114,17 @@ import {
 // Preserve all baseline exports + export new helpers
 export {
   MARKET_SOURCES,
+  PROMPT_CONTRACT_VERSION,
   analyzeProseStyle,
   assertSafeChapterPattern,
   assembleChapterContext,
+  buildPromptContract,
   buildMarketContext,
   buildQuickStartSeeds,
   chapterOverlapRatio,
   chapterPlanNumbers,
   chineseChapterNumber,
+  cleanDraft,
   computeBookStats,
   contentHash,
   createAdaptationProposal,
@@ -156,6 +161,7 @@ const COMMAND_LIST = [
   "init", "status", "sync-hashes", "sync-obsidian", "validate", "set-genre",
   "check-overlap", "check-style", "commit-chapter", "audit-upload", "auto-volume",
   "advance-volume", "set-phase", "assemble-context", "pref",
+  "build-prompt", "clean-draft",
   "diagnose-tension", "verify-evidence", "split-reference", "radar-score",
   "adapt-proposal", "approve-adaptation", "stats", "export-txt",
   "market-scan", "market-status", "market-history", "market-context",
@@ -576,6 +582,14 @@ async function cmdCheckOverlap(positional, flags) {
       threshold,
       blocked,
       comparisons: [{ file: one.file, chapter: chapterNumberFromFilename(prevPath), prefixOverlap: one.prefixOverlap, shingleOverlap: one.shingleOverlap }],
+      repairInstructions: blocked ? [{
+        id: "O1",
+        severity: "high",
+        rule: "防复演/与前文重叠",
+        quote: "",
+        problem: `候选章与上一章存在实质重叠（${reasons.join("、")}）`,
+        fixDirection: "从上一章结尾之后推进；重写重叠事件、段落与句式，不复述上一章主体、不用近似改写代替新冲突。",
+      }] : [],
     };
     if (blocked) {
       throw new CliError("CHAPTER_OVERLAP_EXCEEDED", `候选章与上一章存在实质重叠（${reasons.join("、")}，阈值 ${Math.round(threshold * 100)}%），禁止 accepted。`, base, 2);
@@ -621,6 +635,14 @@ async function cmdCheckOverlap(positional, flags) {
     maxPrefixOverlap,
     maxShingleOverlap,
     comparisons,
+    repairInstructions: blocked ? [{
+      id: "O1",
+      severity: "high",
+      rule: "防复演/与前文重叠",
+      quote: "",
+      problem: offenders.map((c) => `第${c.chapter}章（前缀 ${Math.round(c.prefixOverlap * 100)}%、12 字片段 ${Math.round(c.shingleOverlap * 100)}%）`).join("、"),
+      fixDirection: "从上一章结尾之后推进；重写与前章重叠的事件、段落与句式，不复述或近似改写前章主体，确保冲突、信息、行动都是新的。",
+    }] : [],
   };
   if (blocked) {
     const detail = offenders.map((c) => `第${c.chapter}章（前缀 ${Math.round(c.prefixOverlap * 100)}%、12 字片段 ${Math.round(c.shingleOverlap * 100)}%）`).join("、");
@@ -703,7 +725,9 @@ async function cmdCommitChapter(positional, flags) {
   if (existingCh) throw new CliError("FILE_EXISTS", `${existingCh} 已存在，章节生产不能覆盖已有稳定正文。`);
 
   const chRel = layout.chapterRel(chapter, chapterTitle);
-  const draft = (await readFile(textPath, "utf8")).trim();
+  const rawDraft = await readFile(textPath, "utf8");
+  const draftCleaning = cleanDraft(rawDraft);
+  const draft = draftCleaning.cleaned.trim();
   const cleanProse = stripFrontmatter(draft);
   if (!cleanProse) throw new CliError("CHAPTER_EMPTY", "章节正文不能为空。");
 
@@ -764,7 +788,20 @@ async function cmdCommitChapter(positional, flags) {
       const overlap = chapterOverlapRatio(priorRaw, draft);
       const replay = shingleContainmentRatio(priorRaw, draft, 12);
       if (overlap >= 0.6 || replay >= 0.6) {
-        throw new CliError("CHAPTER_OVERLAP_EXCEEDED", `第 ${chapter} 章与第 ${prior.chapter} 章存在实质重叠（前缀 ${Math.round(overlap * 100)}%、12 字片段复演 ${Math.round(replay * 100)}%），禁止提交。`, { overlap, replay, againstChapter: prior.chapter, comparedChapters: priorChapters.length }, 2);
+        throw new CliError("CHAPTER_OVERLAP_EXCEEDED", `第 ${chapter} 章与第 ${prior.chapter} 章存在实质重叠（前缀 ${Math.round(overlap * 100)}%、12 字片段复演 ${Math.round(replay * 100)}%），禁止提交。`, {
+          overlap,
+          replay,
+          againstChapter: prior.chapter,
+          comparedChapters: priorChapters.length,
+          repairInstructions: [{
+            id: "O1",
+            severity: "high",
+            rule: "防复演/与前文重叠",
+            quote: "",
+            problem: `与第${prior.chapter}章实质重叠（前缀 ${Math.round(overlap * 100)}%、12 字片段复演 ${Math.round(replay * 100)}%）`,
+            fixDirection: "从上一章结尾之后推进；重写重叠事件、段落与句式，不复述或近似改写前章主体，确保冲突、信息、行动都是新的。",
+          }],
+        }, 2);
       }
     }
   }
@@ -779,13 +816,20 @@ async function cmdCommitChapter(positional, flags) {
     finalChapter: flags.final === true ? true : undefined,
   });
   if (style.warnings.length > 0) {
-    throw new CliError("CHAPTER_STYLE_REJECTED", `第 ${chapter} 章未通过去 AI 味/平台红线检查（共 ${style.warnings.length} 项）：${style.warnings[0]}`, {
-      warnings: style.warnings,
-      styleSummary: { charCount: style.charCount, dashHits: style.dashHits, dialogueRatio: style.dialogueRatio, platformRulesVersion: PLATFORM_RULES_VERSION },
-    }, 2);
+      throw new CliError("CHAPTER_STYLE_REJECTED", `第 ${chapter} 章未通过去 AI 味/平台红线检查（共 ${style.warnings.length} 项）：${style.warnings[0]}`, {
+        warnings: style.warnings,
+        repairInstructions: style.repairInstructions,
+        repairSummary: style.repairSummary,
+        styleSummary: { charCount: style.charCount, dashHits: style.dashHits, dialogueRatio: style.dialogueRatio, platformRulesVersion: PLATFORM_RULES_VERSION },
+      }, 2);
   }
   if (style.charCount < CHAPTER_LENGTH.hardMin || style.charCount > CHAPTER_LENGTH.hardMax) {
-    throw new CliError("CHAPTER_LENGTH_OUT_OF_RANGE", `第 ${chapter} 章正文 ${style.charCount} 字，超出允许区间 ${CHAPTER_LENGTH.hardMin}–${CHAPTER_LENGTH.hardMax} 字（目标 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax}）。`, { charCount: style.charCount, ...CHAPTER_LENGTH }, 2);
+    throw new CliError("CHAPTER_LENGTH_OUT_OF_RANGE", `第 ${chapter} 章正文 ${style.charCount} 字，超出允许区间 ${CHAPTER_LENGTH.hardMin}–${CHAPTER_LENGTH.hardMax} 字（目标 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax}）。`, {
+      charCount: style.charCount,
+      ...CHAPTER_LENGTH,
+      repairInstructions: style.repairInstructions,
+      repairSummary: style.repairSummary,
+    }, 2);
   }
   if (style.lengthStatus === "below_target") {
     warningList.push(`第 ${chapter} 章正文 ${style.charCount} 字，低于目标下限 ${CHAPTER_LENGTH.targetMin}（未破硬下限 ${CHAPTER_LENGTH.hardMin}）。`);
@@ -924,6 +968,11 @@ async function cmdCommitChapter(positional, flags) {
     evidenceVerified,
     actualConfidence: finalObservation?.confidence ?? null,
     tensionDiagnostics: diagnostics,
+    draftCleaning: {
+      skipped: draftCleaning.skipped,
+      removedChars: draftCleaning.removedChars,
+      changes: draftCleaning.changes,
+    },
     style: {
       charCount: style.charCount,
       lengthStatus: style.lengthStatus,
@@ -931,6 +980,7 @@ async function cmdCommitChapter(positional, flags) {
       dialogueChars: style.dialogueChars,
       dialogueRatio: style.dialogueRatio,
       platformRulesVersion: PLATFORM_RULES_VERSION,
+      repairSummary: style.repairSummary,
     },
     warnings: warningList,
   };
@@ -977,18 +1027,104 @@ async function cmdSetPhase(positional, flags) {
 }
 
 async function cmdAssembleContext(positional, flags) {
-  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: assemble-context <novel-dir> [--chapter N] [--role writer|critic] [--brief \"...\"] [--out <path>]");
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: assemble-context <novel-dir> [--chapter N] [--role writer|critic] [--brief \"...\"] [--budget-chars N] [--final] [--out <path>]");
+  let budgetChars;
+  if (flags["budget-chars"] !== undefined) {
+    budgetChars = Number(flags["budget-chars"]);
+    if (!Number.isFinite(budgetChars) || budgetChars < 2000) throw new CliError("INVALID_ARGS", "--budget-chars 须为不小于 2000 的数字");
+  }
   const result = await assembleChapterContext(path.resolve(positional[0]), {
     chapter: flags.chapter,
     role: flags.role,
     brief: flags.brief,
+    budgetChars,
+    finalChapter: flags.final === true,
   });
   if (flags.out) {
     const outPath = path.resolve(String(flags.out));
     await atomicWrite(outPath, JSON.stringify(result, null, 2));
-    return { ok: true, outPath, chapter: result.chapter, role: result.role, totalChars: result.totalChars };
+    return { ok: true, outPath, chapter: result.chapter, role: result.role, totalChars: result.totalChars, budget: result.budget };
   }
   return result;
+}
+
+async function cmdBuildPrompt(positional, flags) {
+  const usage = "用法: build-prompt <novel-dir> [--role writer|critic|verifier] [--task write_chapter|critic|verify|repair|expand|trim] [--chapter N] [--brief \"...\"] [--draft <path>] [--issues <path>] [--repairs <path>] [--out <path>] [--budget-chars N] [--final]";
+  if (!positional[0]) throw new CliError("INVALID_ARGS", usage);
+  const novelDir = path.resolve(positional[0]);
+  const role = String(flags.role ?? "writer");
+  if (!["writer", "critic", "verifier"].includes(role)) throw new CliError("INVALID_ARGS", "--role 仅支持 writer / critic / verifier");
+  const defaultTask = role === "critic" ? "critic" : role === "verifier" ? "verify" : "write_chapter";
+  const task = String(flags.task ?? defaultTask);
+  const validTasks = role === "writer"
+    ? ["write_chapter", "short_write", "repair", "expand", "trim"]
+    : role === "critic" ? ["critic"] : ["verify"];
+  if (!validTasks.includes(task)) throw new CliError("INVALID_ARGS", `role=${role} 时 --task 仅支持：${validTasks.join(" / ")}`);
+
+  let budgetChars;
+  if (flags["budget-chars"] !== undefined) {
+    budgetChars = Number(flags["budget-chars"]);
+    if (!Number.isFinite(budgetChars) || budgetChars < 2000) throw new CliError("INVALID_ARGS", "--budget-chars 须为不小于 2000 的数字");
+  }
+  const { state } = await loadState(novelDir);
+  const chapter = flags.chapter !== undefined ? Number(flags.chapter) : state.nextChapter;
+  if (!Number.isInteger(chapter) || chapter < 1) throw new CliError("INVALID_ARGS", "--chapter 须为正整数");
+  const contextRole = role === "writer" ? "writer" : "critic";
+  const ctx = await assembleChapterContext(novelDir, {
+    chapter,
+    role: contextRole,
+    brief: flags.brief,
+    budgetChars,
+    finalChapter: flags.final === true,
+  });
+
+  const readOptionalText = async (value) => (typeof value === "string" && value ? readFile(path.resolve(value), "utf8") : null);
+  const readOptionalStructured = async (value) => {
+    const raw = await readOptionalText(value);
+    if (raw === null) return null;
+    const resolved = path.resolve(String(value));
+    if (/\.(?:json|ya?ml)$/i.test(resolved)) return parseJsonOrYaml(raw, resolved);
+    return raw;
+  };
+  const draft = await readOptionalText(flags.draft);
+  const issues = await readOptionalStructured(flags.issues);
+  const repairs = await readOptionalStructured(flags.repairs);
+  const result = buildPromptContract({
+    state,
+    layers: ctx.layers,
+    role,
+    task,
+    chapter,
+    draft,
+    issues,
+    repairInstructions: repairs,
+    extra: { preflight: flags.preflight && flags.preflight !== true ? String(flags.preflight) : undefined },
+  });
+  const payload = {
+    ok: true,
+    ...result,
+    totalChars: ctx.totalChars,
+    budget: ctx.budget,
+  };
+  if (flags.out) {
+    const outPath = path.resolve(String(flags.out));
+    await atomicWrite(outPath, result.prompt);
+    return { ok: true, outPath, promptVersion: result.promptVersion, role: result.role, task: result.task, chapter: result.chapter, charCount: result.charCount, totalChars: ctx.totalChars, budget: { ...ctx.budget, trimmed: ctx.budget.trimmed, dropped: ctx.budget.dropped } };
+  }
+  return payload;
+}
+
+async function cmdCleanDraft(positional, flags) {
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: clean-draft <draft-file> [--out <path>]");
+  const inputPath = path.resolve(positional[0]);
+  const raw = await readFile(inputPath, "utf8");
+  const result = cleanDraft(raw);
+  if (flags.out) {
+    const outPath = path.resolve(String(flags.out));
+    await atomicWrite(outPath, `${result.cleaned}\n`);
+    return { ok: true, inputPath, outPath, ...result, cleaned: undefined };
+  }
+  return { ok: true, inputPath, ...result };
 }
 
 async function cmdPref(positional, flags) {
@@ -1241,6 +1377,8 @@ const COMMANDS = {
   "advance-volume": cmdAdvanceVolume,
   "set-phase": cmdSetPhase,
   "assemble-context": cmdAssembleContext,
+  "build-prompt": cmdBuildPrompt,
+  "clean-draft": cmdCleanDraft,
   pref: cmdPref,
   "diagnose-tension": cmdDiagnoseTension,
   "verify-evidence": cmdVerifyEvidence,

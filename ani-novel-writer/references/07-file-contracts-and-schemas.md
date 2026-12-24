@@ -289,6 +289,8 @@ points:
 
 ## 10. Critic 独立验收 JSON 合同（供 `commit-chapter --critic` 使用）
 
+> P0 起 `build-prompt --role critic` 生成的模板约定：`issues[]` 每项使用 `{severity, category, quote, problem, fixDirection}`，其中 `quote` 是待验收草稿中可逐字定位的短摘录；无问题时必须为 `[]`。`verdict:"accepted"` 时 `issues` 也应为空（或仅保留已解释的非阻断备注，不得借此绕过硬门禁）。
+
 ```json
 {
   "verdict": "accepted",
