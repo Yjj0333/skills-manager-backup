@@ -24,9 +24,5 @@ Config.overrideWebpackConfig((c) => ({
 }));
 
 Config.setOverwriteOutput(true);
-// v3 性能升级：对齐 video-shotcraft 工作台，开启 JPEG-92 中间帧 + ANGLE GPU 硬件渲染 + 可配多并发（默认 4）。
-// 透明通道导出时 vite.config.ts 会显式传 --image-format=png 覆盖；如需单并发排查可设 WB_CONCURRENCY=1。
-Config.setVideoImageFormat("jpeg");
-Config.setJpegQuality(92);
-Config.setChromiumOpenGlRenderer("angle");
-Config.setConcurrency(Math.max(1, Number(process.env.WB_CONCURRENCY || 4)));
+// 交付渲染一律单并发：多 tab 并发渲染的光栅不一致会造成静态区"随音乐抖"（2026-08-31 定版）
+Config.setConcurrency(1);

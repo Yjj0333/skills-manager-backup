@@ -296,7 +296,7 @@ agent 读方法论、选动效配方卡、写 [Remotion](https://www.remotion.de
 
 如需加入 Vincent 的 AI 交流群，请先用微信扫描下方二维码，添加「宇宙常数」为好友，再由该账号邀请你进群，一起交流 AI 应用、编程和视频创作。
 
-<a href="assets/wechat-group.png?v=contact-eb806142"><img src="assets/wechat-group.png?v=contact-eb806142" alt="宇宙常数 微信添加好友二维码" width="400"></a>
+<a href="assets/wechat-group.png?v=contact-eb806142-v2"><img src="assets/wechat-group.png?v=contact-eb806142-v2" alt="宇宙常数 微信添加好友二维码" width="400"></a>
 
 这是添加好友的二维码，不是直接入群二维码。手机查看时，可保存图片，再在微信「扫一扫」中从相册选择。
 

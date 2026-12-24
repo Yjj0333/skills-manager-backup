@@ -297,7 +297,7 @@ GitHub の Issue を作成してください。
 
 Vincent の AI コミュニティに参加するには、まず WeChat で下の QR コードを読み取り、「宇宙常数」を友だちに追加してください。そのアカウントからグループに招待します。AI アプリ、プログラミング、動画制作について交流しましょう。
 
-<a href="assets/wechat-group.png?v=contact-eb806142"><img src="assets/wechat-group.png?v=contact-eb806142" alt="「宇宙常数」を WeChat の友だちに追加する QR コード" width="400"></a>
+<a href="assets/wechat-group.png?v=contact-eb806142-v2"><img src="assets/wechat-group.png?v=contact-eb806142-v2" alt="「宇宙常数」を WeChat の友だちに追加する QR コード" width="400"></a>
 
 これは友だち追加用の QR コードで、直接グループに参加するものではありません。スマートフォンでは画像を保存し、WeChat のスキャン機能でアルバムから選んでください。
 

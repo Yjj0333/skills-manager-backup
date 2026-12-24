@@ -16,20 +16,6 @@ description: >-
 
 **router 不是“静默转发器”**：每次回复都要让作者清楚“现在在哪、下一步做什么、怎么直接开口”。
 
-### 0.0 先锁定目标书（跨轮身份锁，最高优先级）
-
-**任何读写之前必须先锁定唯一一本书；`第二卷`、`继续写`、`继续自动写`、`全自动完成`都不是书名。**
-
-1. **用户当前消息明确给出书名/目录/novelId** → 锁定它。
-2. **本轮是续写/继续/自动写且上一轮已锁定某本书** → 必须沿用同一 `novelId + 绝对路径`；不得因为另一本书最近被修改、也有“第二卷”、状态更新或文件名更像而切换目标。用户说“继续/按刚才的”默认指上一轮锁定的同一本书。
-3. **当前消息没点名书、会话里也没有锁定** → 先运行 `node <skill_dir>/scripts/novel_cli.mjs books <vault-root>`（如 `F:\Noval` 或用户指定库根）：
-   - `count > 1` / `ambiguous:true` → **立刻停下**，列出候选（书名｜路径｜novelId｜phase/currentVolume/nextChapter/警告），请作者明确选一本；在作者确认前**不得写任何文件、不得改大纲/计划/正文、不得调用 auto-volume、不得替作者确认计划**。
-   - 只有一本且任务明确 → 先声明目标书，再继续；仍须通过 auto-volume preflight 才能自动写文。
-4. 每次涉及某本书的回复开头必须写明：`目标书：《书名》｜novelId：...｜路径：...`；所有 CLI 的 `<novel-dir>` 都传该绝对路径，不依赖“最近修改的项目/当前目录”。
-5. `books` 若返回 `STATE_DRIFT`、`STATE_INVALID_PHASE`、`PLAN_NOT_CONFIRMED_OR_STALE`、`NONSTANDARD_CHAPTER_DIRS` 或 `autorunRuns` 与用户要求不符：
-   - 先停下说明状态冲突；**不得把 `07_...新版` 之类非标准目录当作 ANI 标准正文路径，也不得手工写正文/报告冒充 `auto-volume` 输出**。
-   - 请作者确认：先做状态迁移/校准并重新确认卷计划，还是改用该书的专用人工流程；自动写文只有在标准 ANI 状态通过 preflight 后才可启动。
-
 ### 0.1 每次 router 回复（特别是宽泛请求 / 只输入 `/ani-novel-router`）必须先给方向
 
 1. 先用轻量文件检查判断当前进度（例如是否存在 `<Vault>/00_市场雷达/` 快照、书籍目录的 `.ani-novel/novel-state.yaml`、`phase`/`nextChapter`、待审批迁移提案）；**只依据实际存在的文件，不编造进度**。无文件工具或看不到项目时，直接给最小引导菜单，不要假装已检查。
@@ -65,7 +51,6 @@ description: >-
 
 | 当前可见状态 / 用户处境 | 首选下一步（footer 目标） | 可直接复制的话术示例 |
 | --- | --- | --- |
-| 书库有多本书、请求未指明书名（如只说“第二卷/继续自动写”） | `ani-novel-router`（或先在 writer 执行 `books`）：先确认唯一目标书，不写任何文件 | “写《书名》第 2 卷” |
 | 没有项目/只有模糊想法，缺市场方向 | `ani-market-radar`：更新榜单并做两步式扫榜 | “更新榜单，先扫榜不要直接分析” |
 | 已有榜单快照、尚未分析 | `ani-market-radar`：确认范围后做只读 AI 分析 | “按每榜 Top 10 均衡分析” |
 | 分析已落盘、尚未选卡 | `ani-market-radar`：选感觉卡生成原创开书提示词 | “用第 1 个感觉卡引导开书并记偏好” |
@@ -74,7 +59,7 @@ description: >-
 | 有提案待审批 | `ani-novel-deconstruct`：作者审批迁移提案（通过/拒绝） | “审批迁移提案 <id> 为 approve” |
 | 已有书稿并进入 writing，未到批次审查节点 | `ani-novel-writer`：继续写下一章并完成预检→Critic→提交 | “继续写下一章并完成验收提交” |
 | 新书大纲/设定已就绪，想先自动写开篇 | `ani-novel-writer`：作者确认 `autonomous_opening` 后自动写第 1–3 章，写完即停并切回 milestone | “授权全自动前三章开书” |
-| 已有书稿，想整卷自动写文 | `ani-novel-writer`：先声明目标书并运行 `novel_cli books` + `auto-volume preflight`；仅 `ready:true` 后由作者确认当前卷计划与曲线（`sync-hashes --confirm-plan`），再 `auto-volume start --volume N --confirm [--verify-high]`；主智能体按 `auto-volume next` 循环派 Writer/Critic，每 10 章/卷末只读复审，停在 `awaiting_author`（不自动改计划/不自动进下一卷） | “《书名》确认当前卷计划并启动第 1 卷整卷自动写作（开启二审）” |
+| 已有书稿，想整卷自动写文 | `ani-novel-writer`：先确认当前卷计划与曲线（`sync-hashes --confirm-plan`），再 `auto-volume start --volume N --confirm [--verify-high]`；主智能体按 `auto-volume next` 循环派 Writer/Critic，每 10 章/卷末只读复审，停在 `awaiting_author`（不自动改计划/不自动进下一卷） | “确认当前卷计划并启动第 1 卷整卷自动写作（开启二审）” |
 | `auto-volume` 返回 `write` / `repair` / `review` / `upload` / `close` | `ani-novel-writer`：严格按 `next` 的 `action` 派活或回写报告；完成后回复末尾继续给 footer，不擅自跳过 review/停靠点 | “按 auto-volume next 返回的动作继续自动写作” |
 | `auto-volume` 返回 `awaiting_author` / `paused` / `blocked` | `ani-novel-writer`：先由作者抽检、处理阻断或 `resume`；不得绕过作者确认直接继续自动写 | “查看 auto-volume 当前报告并处理待确认项” |
 | 第 1–3 章刚提交/黄金三章需要专项检查 | `ani-novel-writer`：跑 `golden3-audit` 做黄金三章过签/留存诊断 | “给第 1–3 章做黄金三章诊断” |

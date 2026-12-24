@@ -73,6 +73,7 @@ description: >-
 - **单章已提交、未到批次/卷末节点** → `ani-novel-writer`｜继续写下一章（写完即停，按里程碑节奏）｜可直接复制：“继续写下一章”
 - **批次满 10 章、阶段大高潮或跨卷前** → `ani-novel-writer`｜第一顺位做 `05` 跨章项目审查（只读 Critic 分批体检+证据核验+作者抽检），确认前不催写下一批/跨卷｜可直接复制：“对最近 10 章做跨章项目审查”
 - **项目审查有 high/critical 或 auto-volume 被阻断** → `ani-novel-writer`｜先按报告/`code`/`lastIssues` 修复或请作者决策，不跳过门禁｜可直接复制：“按审查报告修复阻断问题后复审”
+- **只有红线 grep / `audit-upload` 机械体检表、没有独立 Critic 语义 findings** → `ani-novel-writer`｜补做 `05` 跨章语义终审：独立只读 Critic 分批读真实正文→输出结构化 findings→`verify-evidence` 核验→critical/high 修复复审；该机械表只能称“机械体检通过（未做语义终审）”，不得称终审通过/不得进入下一卷｜可直接复制：“对《书名》第 X 卷补做独立 Critic 语义终审，不要只做红线 grep”
 - **卷末 `awaiting_author`** → `ani-novel-writer`｜作者抽检卷运行报告，再手动 `advance-volume` 并重新确认下一卷计划｜可直接复制：“查看卷末报告并准备推进下一卷”
 - **准备发布/交付** → `ani-novel-writer`｜生成/复核番茄上传版，运行 `audit-upload`，需要时 `export-txt`｜可直接复制：“做上传前自检并导出 TXT”
 - **全书完结** → `ani-novel-writer`｜确认终卷、`set-phase completed`、导出完本与上传版复核｜可直接复制：“按完结流程做终卷自检并导出完本”

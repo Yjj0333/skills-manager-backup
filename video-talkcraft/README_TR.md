@@ -260,7 +260,7 @@ Sponsorluk tamamen isteğe bağlıdır. Yıldızlar, geri bildirimler ve paylaş
 
 Vincent’ın yapay zekâ topluluğuna katılmak için aşağıdaki QR kodunu WeChat ile tarayın ve “宇宙常数” hesabını arkadaş olarak ekleyin. Ardından bu hesap sizi yapay zekâ uygulamaları, kodlama ve video üretimi üzerine sohbet edilen gruba davet edecektir.
 
-<a href="assets/wechat-group.png?v=contact-eb806142"><img src="assets/wechat-group.png?v=contact-eb806142" alt="宇宙常数 hesabını WeChat arkadaşı olarak ekleme QR kodu" width="400"></a>
+<a href="assets/wechat-group.png?v=contact-eb806142-v2"><img src="assets/wechat-group.png?v=contact-eb806142-v2" alt="宇宙常数 hesabını WeChat arkadaşı olarak ekleme QR kodu" width="400"></a>
 
 Bu QR kod bir arkadaş ekler; gruba doğrudan katılım sağlamaz. Telefonda görseli kaydedip WeChat’in Tara özelliğinde albümünüzden seçebilirsiniz.
 

@@ -8,6 +8,7 @@
 2. **先体检再启动**：对锁定的 `<book-dir>` 运行 `auto-volume preflight <book-dir> --volume N`。只要 `ready:false`，就停下报告全部失败 `checks`（如 phase≠writing、currentVolume≠N、plan 未确认/过期、nextChapter 不在本卷首章、状态漂移等），请作者先处理；**绝不允许一边说“按 auto-volume”一边手工补写大纲/张力卡/正文/审查报告**。
 3. **唯一合法执行**：自动写文只能通过 `auto-volume start` → 循环 `auto-volume next` 返回的 `action`（write/repair/review/upload/close）→ `auto-volume submit/review/close`，并在 `.ani-novel/autorun/volume-NNN.yaml` 留下状态记录。没有 `ani-novel-auto-volume` Skill；自动写文属于 `ani-novel-writer`。不得把 `07_...新版正文` 等非标准目录或手写“审核通过”当作 auto-volume 产物；`books` 报 `STATE_DRIFT`、`STATE_INVALID_PHASE`、`NONSTANDARD_CHAPTER_DIRS`、`PLAN_NOT_CONFIRMED_OR_STALE` 或 `autorunRuns` 为空时，先停下核对目标书和状态迁移，不得继续写入。
 4. **作者确认不可代替**：`sync-hashes --confirm-plan`、`auto-volume start --confirm`、`advance-volume`、`set-phase completed` 必须由作者显式确认/执行；agent 不得静默代替。
+5. **红线体检不是终审**：`audit-upload`/`check-style`/grep（文件数、破折号、高敏词、套话、禁用句式、Markdown 残留）只是机械/上传体检（`notAFinalReview:true`）。`auto-volume review`/`close` 需要的批次/卷末复审必须由独立只读 Critic 分批阅读正文、产出 findings 并做 `verify-evidence`；只有机械表或剧情梗概的“审查报告”不得作为 `auto-volume review --report` 的有效语义复审，也不得据此写“终审通过”或进入下一卷。发现只有机械表时，下一步固定为“补做独立 Critic 语义审查”，不是继续写或推进。
 
 ## 一、边界（什么自动、什么绝不自动）
 
