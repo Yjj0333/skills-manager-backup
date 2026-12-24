@@ -29,10 +29,20 @@ description: >-
 | `adapt-proposal <novel-dir> --input <json-or-yaml> [--from N] [--to M]` | 强制剥离原文 `evidence` 并生成机制迁移提案（锁定权威规划哈希） | 向本作迁移机制时 |
 | `approve-adaptation <novel-dir> --id <id> --action approve\|reject` | 审批/拒绝迁移提案，审批后自动供 `ani-novel-writer` 的 `assemble-context` 注入 | 作者复核原创性后 |
 
-## 完成后下一步推荐（回复末尾必附 1 行）
+## 完成后下一步推荐（每次回复末尾必附标准 footer）
 
-- **切分完** → 本 Skill 推进拆解与计分（“按 standard 预设继续拆解并跑 `radar-score`”）
-- **雷达完成** → 本 Skill 生成无证据迁移提案（“把节奏机制做成迁移提案放到《书名》”）
-- **提案审批通过** → **`ani-novel-writer`**（“用已批准的机制约束写《书名》下一章”，写章时自动注入上下文）
+与 `ani-novel-router` 第 0 节共用协议：每次回复（切分后、每批拆解/计分后、提案生成/审批后、失败/阻塞时）最后一行都给唯一首选；作者确认前不自动切换到下一阶段。标准格式：
+
+```markdown
+**下一步推荐**：`<目标 Skill>`｜<具体动作/原因>｜可直接复制：“<一句话术>”
+```
+
+- **切分完** → `ani-novel-deconstruct`｜按 `quick/standard/complete` 预设继续分批拆解与计分｜可直接复制：“按 standard 预设继续拆解并跑 radar-score”
+- **某批拆解完但证据核验有幻觉/缺失** → `ani-novel-deconstruct`｜回读原文重做本批摘录或剔除无证据条目，不进入迁移提案｜可直接复制：“修正本批无证据摘录后重新核验”
+- **70 维雷达/角色深研完成** → `ani-novel-deconstruct`｜把可迁移机制做成无原文证据的 `adapt-proposal`，指向目标书｜可直接复制：“把节奏和爽点机制做成迁移提案放到《书名》”
+- **提案待审批** → `ani-novel-deconstruct`｜请作者复核原创性后 `approve-adaptation --action approve|reject`｜可直接复制：“审批迁移提案 <id> 为 approve”
+- **提案审批通过** → `ani-novel-writer`｜用已批准机制约束写《书名》下一章（`assemble-context` 自动注入）｜可直接复制：“用已批准的机制约束写《书名》下一章”
+- **提案被拒或标记 stale** → `ani-novel-deconstruct`｜按拒绝原因调整机制或重新拆解/重新提案｜可直接复制：“按拒绝原因重新生成迁移提案”
+- **只想先看拆书结论，不迁移** → `ani-novel-deconstruct`｜输出/汇总当前报告，保留参考书结论不写入本作台账｜可直接复制：“汇总当前拆书结论和可迁移机制清单”
 
 细则见 [06-deconstruction-and-adaptation.md](./references/06-deconstruction-and-adaptation.md)。

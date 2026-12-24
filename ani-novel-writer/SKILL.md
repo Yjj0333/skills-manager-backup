@@ -7,7 +7,7 @@ description: >-
   Triggers: 写小说, 网文, 短篇小说, 开书, 立项, 总纲, 大纲, 设定, 续写, 写下一章,
   改稿, 去AI味, 台账, 伏笔, 时间线, Obsidian写小说, 双链台账,
   张力曲线, 角色档案, 连续性账本, 章节验收, 项目审查, 审稿, 导出TXT,
-  番茄上传版, fanqie-publisher, 分卷上传, 番茄签约, novel writing, web novel.
+  番茄上传版, fanqie-publisher, 分卷上传, 番茄签约, 自动写文, 自动写小说, 整卷全自动, auto-volume, 全自动前三章, autonomous_opening, 连写多章, novel writing, web novel.
 ---
 
 # ANI 网文全流程创作（Obsidian 双链版）
@@ -52,10 +52,27 @@ description: >-
 
 （细则查 `references/*.md`；`ok: false` 按 `code` 修正重试，绝不跳过门禁。）
 
-## 完成后下一步推荐（回复末尾必附 1 行，按节点分流）
+## 完成后下一步推荐（每次回复末尾必附标准 footer）
 
-- **空白立项/缺方向** → **`ani-market-radar`**（如：“更新榜单”）
-- **想学参考书结构 / 卡节奏** → **`ani-novel-deconstruct`**（如：“拆解《参考书.txt》”）
-- **立项/大纲定稿** → 本 Skill 下一步（“确认大纲并写第 1 章” / “推进到第 N 卷” / “导出 TXT”）
-- **普通单章写完** → 推荐续写下一章（“继续写下一章”）
-- **写完已规划章节卡批次（每满 10 章）、阶段大高潮或跨卷前** → **第一顺位推荐 `05` 跨章项目审查**（只读 Critic 分批体检、证据核验、作者抽检），作者确认后再规划下一批/跨卷，不得催写
+与 `ani-novel-router` 第 0 节共用协议：每次回复（立项中、写章中、提交后、审查后、失败/阻塞/等待确认时）最后一行都必须给唯一首选；作者确认前不自动进入下一阶段，也不自动续写。标准格式：
+
+```markdown
+**下一步推荐**：`<目标 Skill>`｜<具体动作/原因>｜可直接复制：“<一句话术>”
+```
+
+- **空白想法/缺方向** → `ani-market-radar`｜更新榜单并做两步式扫榜（先看市场再立项）｜可直接复制：“更新榜单，先扫榜不要直接分析”
+- **只有参考书、想学结构或节奏** → `ani-novel-deconstruct`｜拆解参考书并提炼可迁移机制｜可直接复制：“拆解《参考书.txt》，只做结构拆解”
+- **已有选题候选但尚未定稿/缺大纲或设定** → `ani-novel-writer`｜选定选题并完成立项/双蓝图或总纲｜可直接复制：“选定第 1 个候选并推进立项大纲”
+- **大纲/总纲/卷规划已生成、等待作者确认** → `ani-novel-writer`｜作者确认后再写第 1 章或确认当前卷计划｜可直接复制：“确认大纲并写第 1 章”
+- **新书授权全自动前三章** → `ani-novel-writer`｜仅在作者明确授权 `autonomous_opening` 时自动写第 1–3 章，写完立即停下并切回 `milestone`，不自动续写第 4 章｜可直接复制：“授权全自动前三章开书”
+- **想整卷自动写文** → `ani-novel-writer`｜先核对前置（`scope: long`、`phase: writing`、当前卷计划与曲线存在且 `nextChapter` 为本卷首章），请作者确认并运行 `sync-hashes --confirm-plan`，再 `auto-volume start --volume N --confirm [--verify-high]`；主智能体循环 `auto-volume next`：`write/repair` 派全新 Writer→独立 Critic→`submit`，`review` 按节点只读复审，`upload/close` 收尾，**停在 `awaiting_author` 等作者抽检**，绝不自动改卷计划/自动进下一卷｜可直接复制：“确认当前卷计划并启动第 1 卷整卷自动写作（开启二审）”
+- **auto-volume 运行中** → `ani-novel-writer`｜严格按 `next` 返回的 `action` 执行下一步（`write`/`repair`/`review`/`upload`/`close`），并把 `next` 给出的下一步写进 footer；若为 `paused`/`blocked` 或需要作者确认，先停下报告原因与 `lastIssues`/`lastRepairInstructions`，不得绕过｜可直接复制：“按 auto-volume next 返回的动作继续自动写作”
+- **第 1–3 章刚提交/需要黄金三章检查** → `ani-novel-writer`｜跑 `golden3-audit` 生成过签/留存诊断提示词，待作者选条后走定向微修｜可直接复制：“给第 1–3 章做黄金三章诊断”
+- **单章草稿被预检或 Critic 拒绝** → `ani-novel-writer`｜按 `repairInstructions`/Critic 证据做定向微修并重新验收（不要催下一章）｜可直接复制：“按诊断指令修正本章并重新验收”
+- **单章已提交、未到批次/卷末节点** → `ani-novel-writer`｜继续写下一章（写完即停，按里程碑节奏）｜可直接复制：“继续写下一章”
+- **批次满 10 章、阶段大高潮或跨卷前** → `ani-novel-writer`｜第一顺位做 `05` 跨章项目审查（只读 Critic 分批体检+证据核验+作者抽检），确认前不催写下一批/跨卷｜可直接复制：“对最近 10 章做跨章项目审查”
+- **项目审查有 high/critical 或 auto-volume 被阻断** → `ani-novel-writer`｜先按报告/`code`/`lastIssues` 修复或请作者决策，不跳过门禁｜可直接复制：“按审查报告修复阻断问题后复审”
+- **卷末 `awaiting_author`** → `ani-novel-writer`｜作者抽检卷运行报告，再手动 `advance-volume` 并重新确认下一卷计划｜可直接复制：“查看卷末报告并准备推进下一卷”
+- **准备发布/交付** → `ani-novel-writer`｜生成/复核番茄上传版，运行 `audit-upload`，需要时 `export-txt`｜可直接复制：“做上传前自检并导出 TXT”
+- **全书完结** → `ani-novel-writer`｜确认终卷、`set-phase completed`、导出完本与上传版复核｜可直接复制：“按完结流程做终卷自检并导出完本”
+- **需要宿主/适配层帮助** → 当前环境若无 `noval mcp`/Antigravity 适配，先用现有 `novel_cli` 命令或纯对话降级并说明缺失组件｜可直接复制：“先用现有 CLI 继续当前步骤”
