@@ -5,7 +5,7 @@ description: >-
   或意图较宽泛时，按最低 Token 原则路由并串联 ani-market-radar、ani-novel-writer、ani-novel-deconstruct
   三个专职 Skill，并统一约定 Obsidian 多书库隔离与跨 Skill 磁盘交接合同。
   Triggers: 小说工作流, 网文全流程, 扫榜到开书, 扫榜开书, 拆书开书, 拆书并写小说,
-  小说总路由, ani小说, 写长篇全流程, 去AI味, 番茄上传版, fanqie-publisher, 分卷上传, novel pipeline, novel workflow.
+  小说总路由, ani小说, 写长篇全流程, 去AI味, 番茄签约, 番茄上传版, fanqie-publisher, 分卷上传, 整卷全自动, novel pipeline, novel workflow.
 ---
 
 # ANI 网文套件总路由（Master Router）
@@ -18,8 +18,8 @@ description: >-
 | --- | --- | --- |
 | 更新榜单、扫榜入项目、两步式范围确认、AI 题材/感觉卡分析、HTML 选书、选卡开书提示词 | `ani-market-radar` | 仅采公开元数据；Obsidian 多书库强制放最外层 `00_市场雷达/` |
 | 拆解参考小说、分章分批、70 维结构雷达、角色深研、证据偏移核验、反抄袭机制迁移 | `ani-novel-deconstruct` | 强制剥离原文证据后再写入目标书 `.ani-novel/` 提案 |
-| 选题立项、双蓝图/总纲、人物卡、连续性台账、分卷与张力曲线、单章/批次写作、章节内去 AI 味、独立 Critic 验收、改稿/项目审查、导出 TXT、番茄上传版分卷导出 | `ani-novel-writer` | 默认 Obsidian 双链布局；每本小说独立占库根目录第一层文件夹；番茄上传版默认同步生成于 `05_番茄上传版/` |
-| 小说项目**之外**的纯文本去 AI 味、润色、AI 痕迹审阅 | 6 个优选 Skill（见第 2 节第 3 条） | 默认 `de-AI-writing`；仅做文本层修补。项目内章节的草稿级辅助润色也可在 `ani-novel-writer` 流程中按需调用，但正式验收仍归 writer 04 + `check-style` + Critic |
+| 选题立项、双蓝图/总纲、人物卡、连续性台账、分卷与张力曲线、单章/批次/整卷全自动写作、章节内去 AI 味、独立 Critic 验收、改稿/项目审查、导出 TXT、番茄签约路线与上传版分卷导出 | `ani-novel-writer` | 默认 Obsidian 双链布局，每本占库根目录第一层；签约路线/卡档字数按 `references/10` 锁定；上传版默认同步生成于 `05_番茄上传版/` |
+| 小说项目**之外**的纯文本去 AI 味、润色、AI 痕迹审阅 | 6 个优选 Skill（见第 2 节第 3 条） | 默认 `de-AI-writing`；仅做文本层修补。项目内章节草稿级辅助润色也可在 `ani-novel-writer` 流程按需调用，验收仍归 writer 04 + `check-style` + Critic |
 
 ## 2. 跨 Skill 串联编排（端到端流水线）
 
@@ -31,14 +31,14 @@ description: >-
    - 阶段一：调用 `ani-novel-deconstruct` 完成 6 步拆书与 70 维雷达 → 阶段二：`adapt-proposal` 强制剥离原文证据并由作者 `approve-adaptation` 审批 → 阶段三：交由 `ani-novel-writer` 的 `assemble-context` 自动把生效机制约束注入写章上下文。
 3. **去 AI 味路由（先分流，再只读命中一个；项目内章节以 writer 为主流程）**：
    - **第一刀：看文本归属。**
-     - 待处理文本属于某本小说项目的待提交/已提交章节或会进入 `02_正文/`（含“给第 N 章去 AI 味”“改这一章 AI 味”）→ **主流程一律归 `ani-novel-writer`**：写作/修订与正式验收按 04 章节规范 + `check-style` + 独立 Critic 执行。该流程的草稿阶段**允许**按作者要求或按需调用下面导入的去 AI 味 Skill 做辅助润色（网文正文默认 `de-AI-writing`），但它只是写作辅助：**不得替代** 04 红线、`check-style`、`check-overlap`、Critic 或 `commit-chapter` 门禁；`check-style` 的 warnings 仍须清零或按 04 登记例外。
+     - 待处理文本属于某本小说项目的待提交/已提交章节或会进入 `02_正文/`（含“给第 N 章去 AI 味”“改这一章 AI 味”）→ **主流程一律归 `ani-novel-writer`**：写作/修订与验收按 04 + `check-style` + 独立 Critic 执行。该流程草稿阶段**允许**按作者要求或按需调用导入的去 AI 味 Skill 辅助润色（网文正文默认 `de-AI-writing`），但它只是写作辅助：**不得替代** 04 红线、`check-style`、`check-overlap`、Critic 或 `commit-chapter` 门禁；`check-style` 的 warnings 仍须清零或按 04 登记例外。
      - 只有项目之外的独立文本（评论、说明、报告、随笔、外来小说片段等）才由本路由直接选择下面 6 个 Skill 之一。
    - **第二刀：按场景单选一个 Skill**（默认 `de-AI-writing`，不要叠加多个 Skill 的规则）：
 
 | 场景 | 路由 Skill | 适用边界 |
 | --- | --- | --- |
 | 默认：保原意修补/审阅/结构保真翻译，或不确定选哪个 | `de-AI-writing` | 只清模板痕迹，不改体裁与信息；外来小说片段亦可用，但以不增删情节事实为前提 |
-| 项目内网文章节的草稿级辅助润色（在 writer 04 Step B2 内调用） | 默认 `de-AI-writing`；轻量 `humanizer-zh-3`；完整示范 `humanizer-zh-2` | 只作写作辅助，不改章名、frontmatter、情节事实与对白信息；`good-writing`、`my-writing` **禁用于网文正文**；之后仍须重跑 `check-style` 并由 Critic 验收 |
+| 项目内网文章节的草稿级辅助润色（在 writer 04 Step B2 内调用） | 默认 `de-AI-writing`；轻量 `humanizer-zh-3`；完整示范 `humanizer-zh-2` | 只作写作辅助，不改章名、frontmatter、情节与对白；`good-writing`、`my-writing` **禁用于网文正文**；之后仍须重跑 `check-style` 并由 Critic 验收 |
 | 作者明确要求“厚段长句、半文半白”的评论/书评/杂文风格精修 | `good-writing` | 是特定作者风格，不是通用去味；**禁用于网文正文**（会强行拉长句、磨掉节奏与对白） |
 | 作者要按强禁令逐条检查并附质量评分 | `Author-written` | 规则最严（禁儿化音、禁“当……时”、禁加粗等），适合说明/评论稿；不用于人物对白与口语化文本 |
 | 作者要专栏/评论体，第一人称锐评、有假想敌 | `my-writing` | 仅作者明确要专栏人格化写法时；不用于网文正文 |
@@ -53,4 +53,4 @@ description: >-
 - **跨 Skill 降级原则**：若当前环境未启用目标专职 Skill，明确告知用户缺失的子 Skill 名称，或按对应目录合同以纯对话模式完成并提示后续可启用该 Skill。
 - **收尾推荐原则**：每完成一个阶段，回复末尾用 1 行附上 **下一步推荐**（目标 Skill + 要做的事 + 可直接复制的话术），由用户确认后再切换，避免擅自跨阶段执行。
 - **四条共享底线**：文件即权威、作者主权与 Obsidian 防覆盖、原创反抄袭边界（机制迁移禁带原文证据）、交付全简体中文。
-- **番茄上传版约定**：新书新章默认由 `ani-novel-writer` 同步生成 `05_番茄上传版/第N卷 卷名/第NNN章_短标题.txt`（短标题 12–16 字，硬上限 20，绝不超过 25 字；UTF-8 纯文本，首行 `第N章 短标题`）；上传扫描目录内只允许卷子文件夹与单章 `.txt`，`目录与分章对照表.md`、合并 TXT 与脚本一律放同级 `06_发布辅助/`。
+- **番茄上传版约定**：新章默认由 `ani-novel-writer` 同步生成 `05_番茄上传版/第N卷 卷名/第NNN章_短标题.txt`（短标题 12–16 字，硬上限 20，绝不超过 25 字；UTF-8 纯文本，首行 `第N章 短标题`）；上传扫描目录内只允许卷子文件夹与单章 `.txt`，`目录与分章对照表.md`、合并 TXT 与脚本一律放同级 `06_发布辅助/`；提交前用 `audit-upload` 复核。

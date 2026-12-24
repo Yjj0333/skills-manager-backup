@@ -3,7 +3,7 @@
 // novel-writer & Obsidian vault workflows. Requires Node.js 20+ (no external packages).
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, readdir } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -84,6 +84,23 @@ import {
   chapterOverlapRatio,
   shingleContainmentRatio,
 } from "./lib/prose-style.mjs";
+import { CHAPTER_LENGTH, DASH_LIMIT, PLATFORM_RULES_VERSION } from "./lib/platform-rules.mjs";
+import { collectEntityNames, resolveNameList } from "./lib/entity-names.mjs";
+import { auditFanqieUpload } from "./lib/upload-audit.mjs";
+import {
+  autoAbort,
+  autoClose,
+  autoNext,
+  autoPause,
+  autoPreflight,
+  autoResume,
+  autoReview,
+  autoStart,
+  autoStatus,
+  autoSubmit,
+  autoUpload,
+  withAutoVolumeLock,
+} from "./lib/auto-volume.mjs";
 import { parseYaml, stringifyYaml } from "./lib/simple-yaml.mjs";
 import {
   diagnoseTension,
@@ -136,8 +153,8 @@ export {
 };
 
 const COMMAND_LIST = [
-  "init", "status", "sync-hashes", "sync-obsidian", "validate",
-  "check-overlap", "check-style", "commit-chapter",
+  "init", "status", "sync-hashes", "sync-obsidian", "validate", "set-genre",
+  "check-overlap", "check-style", "commit-chapter", "audit-upload", "auto-volume",
   "advance-volume", "set-phase", "assemble-context", "pref",
   "diagnose-tension", "verify-evidence", "split-reference", "radar-score",
   "adapt-proposal", "approve-adaptation", "stats", "export-txt",
@@ -145,9 +162,36 @@ const COMMAND_LIST = [
   "market-save-summary", "market-quickstart", "market-export-html",
 ].join(", ");
 
+const GENRE_PATTERN = /^[a-z0-9-]{1,32}$/;
+
+function isWorkplaceGenre(genre) {
+  return typeof genre === "string" && /workplace|职场/i.test(genre);
+}
+
+function resolveGenreFlag(flags, state) {
+  const explicit = typeof flags.genre === "string" && flags.genre.trim() ? flags.genre.trim() : null;
+  if (explicit && !GENRE_PATTERN.test(explicit)) throw new CliError("INVALID_GENRE", `genre 仅支持小写字母、数字与连字符（如 workplace）：${explicit}`);
+  if (flags.workplace === true) return "workplace";
+  if (explicit) return explicit;
+  return state?.genre ?? null;
+}
+
+async function resolveNamesForCli(flags, { novelDir = null, ctx = null } = {}) {
+  let base = [];
+  if (novelDir) {
+    const collected = await collectEntityNames(novelDir, ctx);
+    base = collected.names;
+  }
+  return resolveNameList({
+    namesFlag: flags.names,
+    namesFile: flags["names-file"] ? String(flags["names-file"]) : null,
+    baseNames: base,
+  });
+}
+
 async function cmdInit(positional, flags) {
   const novelDir = path.resolve(positional[0] ?? "");
-  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: init <novel-dir> --title <书名> [--layout obsidian|standard] [--scope long|short] [--mode milestone|autonomous_opening]");
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: init <novel-dir> --title <书名> [--layout obsidian|standard] [--scope long|short] [--mode milestone|autonomous_opening] [--genre workplace]");
   const title = String(flags.title ?? "未命名作品").trim() || "未命名作品";
   const layoutName = String(flags.layout ?? "obsidian");
   if (!["obsidian", "standard"].includes(layoutName)) throw new CliError("INVALID_LAYOUT", "layout 仅支持 obsidian 或 standard");
@@ -155,6 +199,8 @@ async function cmdInit(positional, flags) {
   if (!["long", "short"].includes(scope)) throw new CliError("INVALID_SCOPE", "scope 仅支持 long 或 short");
   const mode = String(flags.mode ?? "milestone");
   if (!["milestone", "autonomous_opening"].includes(mode)) throw new CliError("INVALID_MODE", "mode 仅支持 milestone 或 autonomous_opening");
+  const genre = typeof flags.genre === "string" && flags.genre.trim() ? flags.genre.trim() : null;
+  if (genre && !GENRE_PATTERN.test(genre)) throw new CliError("INVALID_GENRE", `genre 仅支持小写字母、数字与连字符（如 workplace）：${genre}`);
 
   const layout = getLayout(layoutName);
   if (await readOptional(path.join(novelDir, ".ani-novel/novel-state.yaml")) !== null || await readOptional(path.join(novelDir, "novel-state.yaml")) !== null) {
@@ -172,6 +218,7 @@ async function cmdInit(positional, flags) {
     title,
     layout: layoutName,
     scope,
+    ...(genre ? { genre } : {}),
     phase: "discovery",
     currentVolume: 1,
     nextChapter: 1,
@@ -188,7 +235,20 @@ async function cmdInit(positional, flags) {
     updatedAt: now,
   };
   await saveState(novelDir, state, layout);
-  return { ok: true, novelDir, layout: layoutName, scope, state };
+  return { ok: true, novelDir, layout: layoutName, scope, ...(genre ? { genre } : {}), state };
+}
+
+async function cmdSetGenre(positional, flags) {
+  const novelDir = path.resolve(positional[0] ?? "");
+  if (!positional[0] || typeof flags.genre !== "string" || !flags.genre.trim()) {
+    throw new CliError("INVALID_ARGS", "用法: set-genre <novel-dir> --genre <workplace|general|...>");
+  }
+  const genre = flags.genre.trim();
+  if (!GENRE_PATTERN.test(genre)) throw new CliError("INVALID_GENRE", `genre 仅支持小写字母、数字与连字符（如 workplace）：${genre}`);
+  const { state, layout } = await loadState(novelDir);
+  state.genre = genre;
+  await saveState(novelDir, state, layout);
+  return { ok: true, novelDir, genre, workplace: isWorkplaceGenre(genre) };
 }
 
 async function cmdStatus(positional) {
@@ -481,35 +541,143 @@ async function cmdValidate(positional) {
   return { ok: true, layout: layout.name, errors: [], warnings };
 }
 
+function chapterNumberFromFilename(fileName) {
+  const base = path.basename(fileName).replace(/\.(?:md|txt)$/i, "");
+  const m = base.match(/^(?:第0*(\d+)章|chapter-0*(\d+))/) || base.match(/^(\d+)/);
+  return m ? Number(m[1] ?? m[2]) : null;
+}
+
 async function cmdCheckOverlap(positional, flags) {
-  if (positional.length < 2) throw new CliError("INVALID_ARGS", "用法: check-overlap <prev-chapter-path> <candidate-chapter-path> [--threshold 0.6]");
+  if (positional.length < 1) throw new CliError("INVALID_ARGS", "用法: check-overlap <prev> <candidate> [--threshold 0.6] 或 check-overlap <candidate> --against <N|all> [--threshold 0.6]");
   const threshold = flags.threshold !== undefined ? Number(flags.threshold) : 0.6;
-  const prev = await readFile(path.resolve(positional[0]), "utf8");
-  const candidate = await readFile(path.resolve(positional[1]), "utf8");
-  const prefixOverlap = Number(chapterOverlapRatio(prev, candidate).toFixed(4));
-  const shingleOverlap = Number(shingleContainmentRatio(prev, candidate, 12).toFixed(4));
-  const blocked = prefixOverlap >= threshold || shingleOverlap >= threshold;
-  const reasons = [];
-  if (prefixOverlap >= threshold) reasons.push(`开头前缀重叠 ${Math.round(prefixOverlap * 100)}%`);
-  if (shingleOverlap >= threshold) reasons.push(`12 字片段复演率 ${Math.round(shingleOverlap * 100)}%`);
-  const result = {
-    ok: !blocked,
-    prefixOverlap,
-    shingleOverlap,
-    threshold,
-    blocked,
-    ...(blocked ? { code: "CHAPTER_OVERLAP_EXCEEDED", message: `候选章与上一章存在实质重叠（${reasons.join("、")}，阈值 ${Math.round(threshold * 100)}%），禁止 accepted。` } : {}),
+  if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 1) throw new CliError("INVALID_ARGS", "--threshold 须为 (0,1] 的数字");
+
+  const evalPair = async (prevPath, candidateRaw) => {
+    const prev = await readFile(prevPath, "utf8");
+    const prefixOverlap = Number(chapterOverlapRatio(prev, candidateRaw).toFixed(4));
+    const shingleOverlap = Number(shingleContainmentRatio(prev, candidateRaw, 12).toFixed(4));
+    return { file: path.basename(prevPath), prefixOverlap, shingleOverlap };
   };
-  if (blocked) throw new CliError(result.code, result.message, result, 2);
-  return result;
+
+  // Mode A: explicit pair (backward compatible).
+  if (positional.length >= 2) {
+    const prevPath = path.resolve(positional[0]);
+    const candidatePath = path.resolve(positional[1]);
+    const candidateRaw = await readFile(candidatePath, "utf8");
+    const one = await evalPair(prevPath, candidateRaw);
+    const blocked = one.prefixOverlap >= threshold || one.shingleOverlap >= threshold;
+    const reasons = [];
+    if (one.prefixOverlap >= threshold) reasons.push(`开头前缀重叠 ${Math.round(one.prefixOverlap * 100)}%`);
+    if (one.shingleOverlap >= threshold) reasons.push(`12 字片段复演率 ${Math.round(one.shingleOverlap * 100)}%`);
+    const base = {
+      ok: !blocked,
+      prefixOverlap: one.prefixOverlap,
+      shingleOverlap: one.shingleOverlap,
+      threshold,
+      blocked,
+      comparisons: [{ file: one.file, chapter: chapterNumberFromFilename(prevPath), prefixOverlap: one.prefixOverlap, shingleOverlap: one.shingleOverlap }],
+    };
+    if (blocked) {
+      throw new CliError("CHAPTER_OVERLAP_EXCEEDED", `候选章与上一章存在实质重叠（${reasons.join("、")}，阈值 ${Math.round(threshold * 100)}%），禁止 accepted。`, base, 2);
+    }
+    return base;
+  }
+
+  // Mode B: candidate-only, compare against previous N sibling chapters or all prior chapters.
+  const candidatePath = path.resolve(positional[0]);
+  const againstRaw = flags.against;
+  const allMode = Boolean(flags.all) || againstRaw === "all";
+  if (!allMode && (againstRaw === undefined || againstRaw === true)) {
+    throw new CliError("INVALID_ARGS", "单文件模式需要 --against <N> 或 --against all（与前面 N 章或全部前文比对）。");
+  }
+  const limit = allMode ? Infinity : Math.max(1, Math.floor(Number(againstRaw)));
+  if (!allMode && !Number.isFinite(limit)) throw new CliError("INVALID_ARGS", "--against 须为正整数或 all");
+  const candNum = chapterNumberFromFilename(candidatePath);
+  if (!candNum) throw new CliError("INVALID_ARGS", `无法从文件名解析章号：${path.basename(candidatePath)}`);
+  const candidateRaw = await readFile(candidatePath, "utf8");
+  const dir = path.dirname(candidatePath);
+  const entries = await readdir(dir);
+  const siblings = entries
+    .filter((name) => /\.(?:md|txt)$/i.test(name))
+    .map((name) => ({ name, num: chapterNumberFromFilename(name) }))
+    .filter((x) => x.num !== null && x.num < candNum)
+    .sort((a, b) => b.num - a.num)
+    .slice(0, limit);
+  const comparisons = [];
+  for (const s of siblings) {
+    const one = await evalPair(path.join(dir, s.name), candidateRaw);
+    comparisons.push({ ...one, chapter: s.num });
+  }
+  const maxPrefixOverlap = comparisons.length ? Math.max(...comparisons.map((c) => c.prefixOverlap)) : 0;
+  const maxShingleOverlap = comparisons.length ? Math.max(...comparisons.map((c) => c.shingleOverlap)) : 0;
+  const offenders = comparisons.filter((c) => c.prefixOverlap >= threshold || c.shingleOverlap >= threshold);
+  const blocked = offenders.length > 0;
+  const base = {
+    ok: !blocked,
+    blocked,
+    threshold,
+    candidateChapter: candNum,
+    comparedCount: comparisons.length,
+    maxPrefixOverlap,
+    maxShingleOverlap,
+    comparisons,
+  };
+  if (blocked) {
+    const detail = offenders.map((c) => `第${c.chapter}章（前缀 ${Math.round(c.prefixOverlap * 100)}%、12 字片段 ${Math.round(c.shingleOverlap * 100)}%）`).join("、");
+    throw new CliError("CHAPTER_OVERLAP_EXCEEDED", `候选章与最近前文存在实质重叠：${detail}（阈值 ${Math.round(threshold * 100)}%），禁止 accepted。`, base, 2);
+  }
+  return base;
 }
 
 async function cmdCheckStyle(positional, flags) {
-  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: check-style <text-file> [--max-similes-per-1k 3] [--extra-cliches 词1,词2]");
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: check-style <text-file> [--max-similes-per-1k 3] [--extra-cliches 词1,词2] [--workplace] [--genre g] [--novel <dir>] [--names 名1,名2] [--names-file <path>] [--final] [--chapter N]");
   const maxSimiles = flags["max-similes-per-1k"] !== undefined ? Number(flags["max-similes-per-1k"]) : 3;
   const extraCliches = parseListFlag(flags["extra-cliches"]);
   const text = await readFile(path.resolve(positional[0]), "utf8");
-  return analyzeProseStyle(text, maxSimiles, extraCliches);
+
+  let state = null;
+  let layout = null;
+  let baseNames = [];
+  if (typeof flags.novel === "string" && flags.novel) {
+    const loaded = await loadState(path.resolve(flags.novel));
+    state = loaded.state;
+    layout = loaded.layout;
+    baseNames = (await collectEntityNames(path.resolve(flags.novel), loaded)).names;
+  }
+  const names = await resolveNameList({
+    namesFlag: flags.names,
+    namesFile: flags["names-file"] ? String(flags["names-file"]) : null,
+    baseNames,
+  });
+  const genre = resolveGenreFlag(flags, state);
+  const workplace = isWorkplaceGenre(genre);
+  const chapter = flags.chapter !== undefined ? Number(flags.chapter) : undefined;
+  if (chapter !== undefined && (!Number.isInteger(chapter) || chapter < 1)) throw new CliError("INVALID_ARGS", "--chapter 须为正整数");
+  return analyzeProseStyle(text, maxSimiles, extraCliches, {
+    workplace,
+    names,
+    chapter,
+    finalChapter: flags.final === true ? true : undefined,
+  });
+}
+
+async function cmdAuditUpload(positional, flags) {
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: audit-upload <novel-dir> [--dir <上传目录>] [--workplace] [--genre g] [--final] [--names 名1,名2] [--names-file <path>]");
+  const novelDir = path.resolve(positional[0]);
+  const { state, layout } = await loadState(novelDir);
+  const genre = resolveGenreFlag(flags, state);
+  const collected = await collectEntityNames(novelDir, { state, layout });
+  const names = await resolveNameList({
+    namesFlag: flags.names,
+    namesFile: flags["names-file"] ? String(flags["names-file"]) : null,
+    baseNames: collected.names,
+  });
+  return auditFanqieUpload(novelDir, {
+    uploadDir: typeof flags.dir === "string" && flags.dir ? flags.dir : undefined,
+    workplace: isWorkplaceGenre(genre),
+    names,
+    final: flags.final === true,
+  });
 }
 
 async function cmdCommitChapter(positional, flags) {
@@ -519,7 +687,7 @@ async function cmdCommitChapter(positional, flags) {
   const criticPath = flags.critic ? path.resolve(String(flags.critic)) : "";
   const chapterTitle = typeof flags.title === "string" && flags.title.trim() ? flags.title.trim() : undefined;
   if (!positional[0] || !Number.isInteger(chapter) || chapter < 1 || !textPath || !criticPath) {
-    throw new CliError("INVALID_ARGS", "用法: commit-chapter <novel-dir> --chapter <N> --text <draft-path> --critic <critic-json> [--title <章名>] [--force-unconfirmed]");
+    throw new CliError("INVALID_ARGS", "用法: commit-chapter <novel-dir> --chapter <N> --text <draft-path> --critic <critic-json> [--title <章名>] [--final] [--overlap-window <N|all>] [--force-unconfirmed]");
   }
 
   const { state, layout } = await loadState(novelDir);
@@ -577,11 +745,50 @@ async function cmdCommitChapter(positional, flags) {
     const prevRel = layout.findChapterRel(diskFiles, chapter - 1);
     const prevRaw = prevRel ? await readOptional(path.join(novelDir, prevRel)) : null;
     if (prevRaw === null) throw new CliError("CHAPTER_SEQUENCE", `上一章（第 ${chapter - 1} 章）缺失，禁止跳章提交。`);
-    const overlap = chapterOverlapRatio(prevRaw, draft);
-    const replay = shingleContainmentRatio(prevRaw, draft, 12);
-    if (overlap >= 0.6 || replay >= 0.6) {
-      throw new CliError("CHAPTER_OVERLAP_EXCEEDED", `第 ${chapter} 章与上一章存在实质重叠（前缀 ${Math.round(overlap * 100)}%、12 字片段复演 ${Math.round(replay * 100)}%），禁止提交。`, { overlap, replay }, 2);
+    let windowSize = 1;
+    const winRaw = flags["overlap-window"];
+    if (winRaw === "all") windowSize = Infinity;
+    else if (winRaw !== undefined && winRaw !== true) {
+      const n = Math.floor(Number(winRaw));
+      if (!Number.isFinite(n) || n < 1) throw new CliError("INVALID_ARGS", "--overlap-window 须为正整数或 all");
+      windowSize = n;
     }
+    const priorChapters = [];
+    for (let k = chapter - 1; k >= 1 && priorChapters.length < windowSize; k -= 1) {
+      const rel = layout.findChapterRel(diskFiles, k);
+      if (rel) priorChapters.push({ chapter: k, rel });
+    }
+    for (const prior of priorChapters) {
+      const priorRaw = await readOptional(path.join(novelDir, prior.rel));
+      if (priorRaw === null) continue;
+      const overlap = chapterOverlapRatio(priorRaw, draft);
+      const replay = shingleContainmentRatio(priorRaw, draft, 12);
+      if (overlap >= 0.6 || replay >= 0.6) {
+        throw new CliError("CHAPTER_OVERLAP_EXCEEDED", `第 ${chapter} 章与第 ${prior.chapter} 章存在实质重叠（前缀 ${Math.round(overlap * 100)}%、12 字片段复演 ${Math.round(replay * 100)}%），禁止提交。`, { overlap, replay, againstChapter: prior.chapter, comparedChapters: priorChapters.length }, 2);
+      }
+    }
+  }
+
+  // Hard gate: style / platform rules + chapter length (cannot be bypassed by critic verdict alone).
+  const autoNames = (await collectEntityNames(novelDir, { state, layout })).names;
+  const style = analyzeProseStyle(cleanProse, 3, [], {
+    workplace: isWorkplaceGenre(state.genre),
+    names: autoNames,
+    chapter,
+    title: chapterTitle,
+    finalChapter: flags.final === true ? true : undefined,
+  });
+  if (style.warnings.length > 0) {
+    throw new CliError("CHAPTER_STYLE_REJECTED", `第 ${chapter} 章未通过去 AI 味/平台红线检查（共 ${style.warnings.length} 项）：${style.warnings[0]}`, {
+      warnings: style.warnings,
+      styleSummary: { charCount: style.charCount, dashHits: style.dashHits, dialogueRatio: style.dialogueRatio, platformRulesVersion: PLATFORM_RULES_VERSION },
+    }, 2);
+  }
+  if (style.charCount < CHAPTER_LENGTH.hardMin || style.charCount > CHAPTER_LENGTH.hardMax) {
+    throw new CliError("CHAPTER_LENGTH_OUT_OF_RANGE", `第 ${chapter} 章正文 ${style.charCount} 字，超出允许区间 ${CHAPTER_LENGTH.hardMin}–${CHAPTER_LENGTH.hardMax} 字（目标 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax}）。`, { charCount: style.charCount, ...CHAPTER_LENGTH }, 2);
+  }
+  if (style.lengthStatus === "below_target") {
+    warningList.push(`第 ${chapter} 章正文 ${style.charCount} 字，低于目标下限 ${CHAPTER_LENGTH.targetMin}（未破硬下限 ${CHAPTER_LENGTH.hardMin}）。`);
   }
 
   const newProfiles = Array.isArray(review.newCharacterProfiles) ? review.newCharacterProfiles : [];
@@ -717,8 +924,46 @@ async function cmdCommitChapter(positional, flags) {
     evidenceVerified,
     actualConfidence: finalObservation?.confidence ?? null,
     tensionDiagnostics: diagnostics,
+    style: {
+      charCount: style.charCount,
+      lengthStatus: style.lengthStatus,
+      dashHits: style.dashHits,
+      dialogueChars: style.dialogueChars,
+      dialogueRatio: style.dialogueRatio,
+      platformRulesVersion: PLATFORM_RULES_VERSION,
+    },
     warnings: warningList,
   };
+}
+
+async function cmdAutoVolume(positional, flags) {
+  const [sub, ...rest] = positional;
+  const usage = "用法: auto-volume <preflight|start|next|submit|review|upload|close|status|pause|resume|abort> <novel-dir> [options]";
+  if (!sub) throw new CliError("INVALID_ARGS", usage);
+  const novelDir = path.resolve(rest[0] ?? "");
+  if (!rest[0]) throw new CliError("INVALID_ARGS", usage);
+  const deps = {
+    commitChapter: (dir, commitFlags) => cmdCommitChapter([dir], commitFlags),
+  };
+  const run = async () => {
+    switch (sub) {
+      case "preflight": return autoPreflight(novelDir, flags);
+      case "status": return autoStatus(novelDir, flags);
+      case "start": return autoStart(novelDir, flags, deps);
+      case "next": return autoNext(novelDir, flags);
+      case "submit": return autoSubmit(novelDir, flags, deps);
+      case "review": return autoReview(novelDir, flags, deps);
+      case "upload": return autoUpload(novelDir, flags, deps);
+      case "close": return autoClose(novelDir, flags, deps);
+      case "pause": return autoPause(novelDir, flags);
+      case "resume": return autoResume(novelDir, flags);
+      case "abort": return autoAbort(novelDir, flags);
+      default: throw new CliError("INVALID_ARGS", `未知 auto-volume 子命令：${sub}。${usage}`);
+    }
+  };
+  if (sub === "preflight" || sub === "status") return run();
+  await loadState(novelDir);
+  return withAutoVolumeLock(novelDir, run);
 }
 
 async function cmdAdvanceVolume(positional, flags) {
@@ -987,9 +1232,12 @@ const COMMANDS = {
   "sync-hashes": cmdSyncHashes,
   "sync-obsidian": cmdSyncObsidian,
   validate: cmdValidate,
+  "set-genre": cmdSetGenre,
   "check-overlap": cmdCheckOverlap,
   "check-style": cmdCheckStyle,
   "commit-chapter": cmdCommitChapter,
+  "audit-upload": cmdAuditUpload,
+  "auto-volume": cmdAutoVolume,
   "advance-volume": cmdAdvanceVolume,
   "set-phase": cmdSetPhase,
   "assemble-context": cmdAssembleContext,

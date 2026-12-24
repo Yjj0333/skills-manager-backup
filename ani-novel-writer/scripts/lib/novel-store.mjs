@@ -16,6 +16,8 @@ import {
 } from "./common.mjs";
 import { parseYaml, stringifyYaml } from "./simple-yaml.mjs";
 import { diagnoseTension } from "./tension.mjs";
+import { CHAPTER_LENGTH, DASH_LIMIT } from "./platform-rules.mjs";
+import { analyzeProseStyle } from "./prose-style.mjs";
 
 export const LEDGER_KEYS = new Set(["version", "decisions", "characters", "worldRules", "openThreads", "timeline", "continuity"]);
 export const THREAD_KINDS = new Set(["promise", "mystery", "conflict"]);
@@ -360,6 +362,7 @@ export async function listNovelDiskFiles(novelDir, layout) {
     for (const entry of entries) {
       const rel = `${relBase}/${entry.name}`.replaceAll("\\", "/");
       if (rel === layout.stateRel) continue;
+      if (rel === ".ani-novel/autorun" || rel.startsWith(".ani-novel/autorun/")) continue;
       if (rel === layout.marketRadarDir || rel === layout.marketReportsDir || rel === layout.preferencesRel) continue;
       if (entry.isDirectory()) await walk(rel);
       else if (entry.isFile() && /\.(?:md|ya?ml|txt|json)$/i.test(entry.name)) results.push(rel);
@@ -517,17 +520,30 @@ export async function computeBookStats(novelDir, ctx = null) {
     const { frontmatter, body } = parseFrontmatter(raw);
     const heading = body.match(/^#{1,6}\s+(.+)$/m)?.[1]?.trim() ?? path.basename(rel, ".md");
     const chars = chapterProseChars(raw);
+    const style = analyzeProseStyle(raw);
+    const lengthStatus = chars < CHAPTER_LENGTH.hardMin ? "too_short" : chars < CHAPTER_LENGTH.targetMin ? "below_target" : chars > CHAPTER_LENGTH.hardMax ? "too_long" : "ok";
     chapters.push({
       chapter: c,
       path: rel,
       title: heading,
       chars,
+      lengthStatus,
+      dashHits: style.dashHits,
+      dialogueChars: style.dialogueChars,
+      dialogueRatio: style.dialogueRatio,
+      styleWarningCount: style.warnings.length,
       ...(typeof frontmatter?.summary === "string" && frontmatter.summary.trim() ? { summary: frontmatter.summary.trim() } : {}),
     });
     chapterContents.push({ chapter: c, text: stripFrontmatter(raw) });
   }
   const totalChars = chapters.reduce((sum, ch) => sum + ch.chars, 0);
   const avgChars = chapters.length ? Math.round(totalChars / chapters.length) : 0;
+  const dashTotal = chapters.reduce((sum, ch) => sum + ch.dashHits, 0);
+  const dialogueCharsTotal = chapters.reduce((sum, ch) => sum + ch.dialogueChars, 0);
+  const overallDialogueRatio = totalChars > 0 ? Number((dialogueCharsTotal / totalChars).toFixed(3)) : 0;
+  const belowMinChapters = chapters.filter((ch) => ch.chars < CHAPTER_LENGTH.hardMin).map((ch) => ch.chapter);
+  const belowTargetChapters = chapters.filter((ch) => ch.lengthStatus === "below_target").map((ch) => ch.chapter);
+  const overMaxChapters = chapters.filter((ch) => ch.chars > CHAPTER_LENGTH.hardMax).map((ch) => ch.chapter);
   let shortest = null;
   let longest = null;
   for (const ch of chapters) {
@@ -562,6 +578,7 @@ export async function computeBookStats(novelDir, ctx = null) {
     layout: layout.name,
     title: state.title,
     phase: state.phase,
+    genre: state.genre ?? null,
     currentVolume: state.currentVolume,
     nextChapter: state.nextChapter,
     chapterCount: chapters.length,
@@ -570,6 +587,21 @@ export async function computeBookStats(novelDir, ctx = null) {
     shortest,
     longest,
     chapters,
+    aggregate: {
+      dashTotal,
+      bookDashLimit: DASH_LIMIT.book,
+      dialogueCharsTotal,
+      overallDialogueRatio,
+      belowMinChapters,
+      belowTargetChapters,
+      overMaxChapters,
+      chapterLengthRule: { min: CHAPTER_LENGTH.targetMin, max: CHAPTER_LENGTH.targetMax, hardMin: CHAPTER_LENGTH.hardMin, hardMax: CHAPTER_LENGTH.hardMax },
+    },
+    dashTotal,
+    overallDialogueRatio,
+    belowMinChapters,
+    belowTargetChapters,
+    overMaxChapters,
     characterAppearances,
     threads: {
       open: openCount,
