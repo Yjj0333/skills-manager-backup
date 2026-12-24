@@ -15,9 +15,9 @@
 | 子命令 | 作用 | 关键参数 / 说明 |
 | --- | --- | --- |
 | `preflight` | 只读前置检查，输出 `ready` 与逐项 `checks` | `[--volume N] [--volume-name 卷名]` |
-| `start` | 创建运行记录并进入 `running` | `--volume N --confirm [--review-every 10] [--max-repair 2] [--overlap-window 10\|all] [--strict-tension] [--max-chapters N] [--final-volume] [--volume-name 卷名]`；未带 `--confirm` 直接拒绝（`CONFIRMATION_REQUIRED`） |
+| `start` | 创建运行记录并进入 `running` | `--volume N --confirm [--review-every 10] [--max-repair 2] [--overlap-window 10\|all] [--strict-tension] [--verify-high] [--max-chapters N] [--final-volume] [--volume-name 卷名]`；未带 `--confirm` 直接拒绝（`CONFIRMATION_REQUIRED`）；`--verify-high` 启用 P1 有限二审策略 |
 | `next` | 返回当前应执行动作（状态机核心） | 返回 `action`：`write` / `repair` / `review` / `upload` / `close` / `paused` / `blocked` / `awaiting_author` / `aborted` |
-| `submit` | 提交一章（唯一写章入口） | `--draft <md> --critic <json> --short-title "<短标题>" [--final]`；内部调用 `commit-chapter` 全部门禁，通过后生成番茄上传版 TXT、更新对照表、运行 `audit-upload`、推进游标 |
+| `submit` | 提交一章（唯一写章入口） | `--draft <md> --critic <json> --short-title "<短标题>" [--verify <verifier.json>] [--final]`；内部调用 `commit-chapter` 全部门禁（含 P1 二审合并），通过后生成番茄上传版 TXT、更新对照表、运行 `audit-upload`、推进游标 |
 | `review` | 回写节点复审结论并核验证据 | `--scope batch\|volume --from A --to B --report <report.json>`；范围必须与待审节点完全一致 |
 | `upload` | 崩溃恢复：内部正文已提交但上传版/记录未完成时补全 | `[--short-title "<短标题>"] [--final]`；短标题可由内部正文标题推断 |
 | `close` | 卷末收口并写出运行报告，停在等待作者 | `[--final-volume]`（终卷声明，允许结局标记并按全书终卷审计） |
@@ -52,6 +52,8 @@ loop:
 - **子智能体契约**：Writer 只产出章节草稿与短标题，不得自己声称“已通过”；Critic 只出 verdict 与证据，不得直接改正文。两者的输出都不承担门禁职责。
 - **单章最多重写**：`maxRepair` 默认 2（首次草稿 + 最多 2 次重写），`submit` 失败会累计 `cursor.attempt`；超过上限立即 `blocked`（`MAX_REPAIR_EXCEEDED`），保留稳定章节不落盘。
 - **P0 定向修复交接**：`next` 返回 `action:"repair"` 时除 `lastIssues` 外还返回 `lastRepairInstructions`（来自 `check-style`/`check-overlap`/字数门禁的编号指令，已由 `auto-volume submit` 写入运行记录）。Writer 可用 `novel_cli build-prompt <novel-dir> --role writer --task repair|expand|trim --chapter N --draft <draft> --repairs <repair-instructions.json>` 生成定向修复提示词；`commit-chapter` 会自动 `clean-draft` 并重跑全部门禁。`repairInstructions` 只是可执行修法，不替代 Critic 验收，也不改变 `maxRepair`/状态机阻断规则。
+- **P1 有限二审**：`--verify-high` 开启后，若 Critic 非 accepted 或 issues 含 critical/high：`submit` 未带 `--verify <verifier.json>` 会抛 `VERIFIER_REQUIRED`（**不增加 `cursor.attempt`、不落盘**）；主智能体用 `build-prompt --role verifier --task verify --chapter N --draft <draft> --issues <critic-issues.json>` 生成只读 Verifier 提示词给独立子智能体，产出 `{id, verdict: confirmed|dismissed, reason, minimalFix}` JSON，再带 `--verify` 重新 submit。合并规则：每个 critical/high 必须有裁决且覆盖 ≥ceil(50%)；未单列的非 high 保守按 confirmed；全部 dismissed 且 Critic 有 `continuityDelta/actualTension` 时可将 `repair/replan` 覆盖为 `accepted`；原 accepted 但确认 high/critical 时降级为 `repair`（critical→`replan`）；覆盖不足抛 `VERIFIER_COVERAGE_INSUFFICIENT`。合并后的 critic 写入 `.ani-novel/autorun/merged-critic-chNNN.json` 供 `commit-chapter` 使用；成功提交后章记录/返回值带 `verification` 摘要，`repairs` 不增加。二审不替代作者抽检或原 `maxRepair`。
+- **P2 被拒草稿快照**：`submit` 遇到 Critic 非 accepted（`critic-rejected:*` / `critic-replan`）、commit 可修复拒绝（`commit-rejected:<CODE>`）或不可修复阻断（`commit-blocked:<CODE>`）时，会自动把本次草稿保存到 `workspace/versions/chapter-NNN/`（Obsidian `.ani-novel/versions/chapter-NNN/`），返回/失败记录带 `snapshot` 路径；默认保留最近 10 个，不进入 `state.files`/`validate`/`audit-upload`，**不自动回滚或覆盖稳定正文**。查看用 `list-drafts <novel-dir> [--chapter N]`、`show-draft <novel-dir> --chapter N [--attempt K]`；手动外部候选可用 `snapshot-draft` 留档。
 - **章节提交契约**：沿用 04 的 Critic JSON（`verdict: accepted` 才可提交，`replan` 直接停机交作者）；`commit-chapter` 自动复核正文 1800–2500 字、`check-style` warnings 清零、与最近 `overlap-window` 章（默认 10，可 `all`）防复演、专名复读、持久化题材的职场类阈值；任何一项不过都不写任何文件。
 - **短标题**：`submit` 强校验 `12–20` 字（低于 12 或超过硬上限 20 直接拒绝；17–20 字给 warning）；禁 Windows 非法字符与换行；禁带 `第N章` 前缀；非全书终卷禁 `（大结局）/（完）/（全书完）`。只有 `--final-volume` 声明的终卷最后一章可用结局标记与 `--final`。
 - **上传版**：`submit` 成功提交内部正文后，立即从内部正文剥壳生成 `05_番茄上传版/第N卷 卷名/第NNN章_短标题.txt`（首行 `第N章 短标题` + 空行 + 纯正文），并同步 `06_发布辅助/目录与分章对照表.md` 对应行。内部正文是唯一事实源，上传版不独立改写文字。

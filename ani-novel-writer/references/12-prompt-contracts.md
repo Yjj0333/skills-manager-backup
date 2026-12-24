@@ -25,10 +25,25 @@ node <skill_dir>/scripts/novel_cli.mjs build-prompt <novel-dir> \
 # 3) 清洗模型草稿（可选；commit-chapter 也会自动调用同一清洗器）
 node <skill_dir>/scripts/novel_cli.mjs clean-draft <draft-file> [--out clean-draft.md]
 
-# 4) 诊断 → 修复指令
+# 4) Critic → Verifier 有限二审合并（非 auto-volume 时可单独使用）
+node <skill_dir>/scripts/novel_cli.mjs apply-verifier <novel-dir> \
+  --critic critic.json --verifier verifier.json [--out merged-critic.json]
+
+# 5) 黄金三章过签/留存诊断提示词（只读，不直接改稿）
+node <skill_dir>/scripts/novel_cli.mjs golden3-audit <novel-dir> \
+  [--chapters 1,2,3] [--brief "..."] [--synopsis "..."] [--out golden3-prompt.md]
+
+# 6) 诊断 → 修复指令
 node <skill_dir>/scripts/novel_cli.mjs check-style <draft> --novel <novel-dir> --chapter N
 node <skill_dir>/scripts/novel_cli.mjs check-overlap <candidate> --against 3
 node <skill_dir>/scripts/novel_cli.mjs audit-upload <novel-dir>
+
+# 7) P2：草稿快照 / 文风母本 / 可选双稿抽卡
+node <skill_dir>/scripts/novel_cli.mjs snapshot-draft <novel-dir> --chapter N --draft <path> [--reason "..."] [--failure-code CODE] [--source external-polish] [--keep 10]
+node <skill_dir>/scripts/novel_cli.mjs list-drafts <novel-dir> [--chapter N]
+node <skill_dir>/scripts/novel_cli.mjs show-draft <novel-dir> --chapter N [--attempt K]
+node <skill_dir>/scripts/novel_cli.mjs style-sample <novel-dir> [--set "<样章>" | --file <path> | --clear]
+node <skill_dir>/scripts/novel_cli.mjs gacha-prompt <novel-dir> --chapter N --focus opening|beats [--brief "..."] [--out-dir <dir>]
 ```
 
 - `build-prompt` 的 `role` 只接受 `writer|critic|verifier`；Writer 的 `task` 为 `write_chapter`（默认；短篇可 `short_write`）、`repair`、`expand`、`trim`；Critic 只接受 `critic`；Verifier 只接受 `verify`。
@@ -90,14 +105,31 @@ node <skill_dir>/scripts/novel_cli.mjs audit-upload <novel-dir>
 - 可选 `--preflight` 可传入 `check-overlap`/`check-style` 结果文本或 JSON；硬门禁结果 Critic 不得撤销。
 - 无草稿时提示词会明确“不得凭空 accepted”。
 
-### 3.4 Verifier（`--role verifier --task verify --draft draft.md --issues issues.json`）
+### 3.4 Verifier 与有限二审（P1 已接入）
 
-模板 `verifierPrompt()` 对应二审复核合同（P1 完整状态机接入前的提示词层基础）：
+模板 `verifierPrompt()`：
 
 - 只读、无聊天历史；对照真实原文与权威上下文逐条核验初审 issues；
 - 每个 issue id 必须输出 `verdict: confirmed|dismissed`、`reason`（≤80 字）、`minimalFix`（confirmed 时的最小局部改法，≤100 字；dismissed 留空）；
-- 只输出 JSON 数组；不重写章节；对已达标且证据不足的条目直接 dismissed。
-- 覆盖率与“未单列条目保守处理”的编排规则见 P1 规划；在未接入自动二审前，由调用方/作者读取该 JSON 决定是否进入 repair。
+- 只输出 JSON 数组；不重写章节；对已达标且证据不足的条目直接 dismissed。Critic 输出模板现在要求每条 issue 带唯一 id（如 `I1`）。
+
+**`applyVerifierToCritic(review, verifier)` / `apply-verifier` 合并规则**（`scripts/lib/verifier.mjs`）：
+
+1. 无 issues（如 Critic 直接 accepted 且无问题）→ no-op，不要求 Verifier。
+2. 覆盖率门禁：`matched >= ceil(50% × issues 总数)` **且所有 critical/high issue 都必须被明确裁决**；不满足抛 `VERIFIER_COVERAGE_INSUFFICIENT`，不能借自动流程修掉未核验的高风险问题。
+3. 每个 issue：`confirmed` 保留并写入 `verifyStatus/verifyReason`，若 Verifier 给了 `minimalFix` 则覆盖 `fixDirection`；`dismissed` 记入 `summary.dismissedDetails` 并从 `issues` 移除；未单列的 **非 high/critical** 条目保守按 confirmed 处理（`missingDefaultConfirmed`），不会静默放行。
+4. 裁决：
+   - 原 Critic 非 accepted，且**所有** issues 都被 dismissed、且 Critic 已提供 `continuityDelta` 与 `actualTension` → `verdict` 覆盖为 `accepted`（`summary.overrideReason` 说明）；缺少这些 commit 必需字段则保留原裁决，避免用二审把不完整 JSON 硬塞进提交。
+   - Critic 原判 accepted，但 Verifier 确认了 critical/high → 降级为 `repair`（critical → `replan`）。
+   - 其余情况保留原裁决，仅把 confirmed issues 交给修复。
+5. 合并结果保留 `verification:{originalVerdict, finalVerdict, confirmed[], dismissed[], overrideReason}` 与 `summary` 覆盖率/明细，供作者抽检和回归。
+
+**auto-volume 接入**：
+
+- `auto-volume start <novel-dir> --volume N --confirm --verify-high` 启用有限二审策略（`policy.verifyHigh=true`）。
+- `auto-volume submit ... --verify <verifier.json>`：若提供 `--verify`，无论策略是否开启都会合并；若启用了 `--verify-high`，且 Critic 非 accepted 或列出 critical/high issues、但未提供 `--verify`，抛 `VERIFIER_REQUIRED`，**不消耗重写次数**，由编排者生成 Verifier 子智能体结果后重新提交。
+- 合并结果写入 `.ani-novel/autorun/merged-critic-chNNN.json`，`commit-chapter` 读取的是合并后的 verdict（所以全部 dismissed 的误报可被 `accepted` 提交，confirmed high 会阻止提交）；成功后章记录/返回值新增 `verification` 摘要，`repairs` 计数不增加。
+- 非 auto-volume 手动流程：用 `build-prompt --role critic --draft ... --issues ...` 或已有 critic JSON → `build-prompt --role verifier --draft ... --issues ...` 生成 Verifier 提示词 → `apply-verifier ... --out merged-critic.json` → 再用合并结果走人工修复/验收。二审只筛误报与确认高风险，不替代作者抽检。
 
 ### 3.5 Repair / Expand / Trim（`--role writer --task repair|expand|trim`）
 
@@ -108,7 +140,24 @@ node <skill_dir>/scripts/novel_cli.mjs audit-upload <novel-dir>
 - **trim（高字数精简）**：收紧到 2000–2500 字；删重复情绪渲染、废话副词、解释性旁白与多余景物；不删核心事件、关键台词、打脸反转、伏笔物证与章尾钩子；保留口语与长短句。
 - 三者输出均为完整章节草稿（保留 `## 第N章 <短标题>` 首行），不输出修改说明或自检。
 
-## 四、`repairInstructions`（确定性诊断投影）
+### 3.6 黄金三章诊断（`golden3-audit`）
+
+`buildGoldenThreeAuditPrompt()` + `cmdGolden3Audit()`：
+
+- 读取第 1–3 章已提交正文（可用 `--chapters 1,2,3` 指定；每章送审节选上限 5000 字符，超出标注截断）；附书名、频道/模式/题材、brief、简介/卖点、总纲/世界设定预览；
+- 同时运行确定性体检（`analyzeProseStyle`），把每章字数、破折号、对话占比、字数状态与最多 16 条 `repairInstructions` 作为“辅助指令”送入；明确要求不得用统计代替阅读结论；
+- 固定输出 5 块 Markdown：S/A/B/C 综合评级 + 前三章留存率预估 + 一句话总判；开篇 300 字与核心钩子检验；3 个真实读者弃书卡点（定位章/段/引文）；3 条“改哪里+怎么改+预期效果”的拉升留存方案（至少 1 条 ≤150 字可直接替换的开篇/钩子示范稿）；前三章人物/性别/设定一致性与合规自查；
+- **放行优先**：达 S/A 且无真实硬伤时直接写“✅ 前三章已达过签标准，可直接进入后续写作，无需反复回炉”，最多 0–1 条锦上添花；只读输出报告，不直接改稿；
+- 作者选定诊断条目后，把选中的原文/条目保存为文本或 JSON，通过 `build-prompt <novel-dir> --role writer --task repair --chapter N --draft <该章原稿> --repairs <selected-diagnosis>` 生成“按诊断微创精修”提示词；改后再走 `check-style` + 独立 Critic。
+
+## 四、伏笔到期窗口与 `worldFacts`（P1）
+
+- `ledger.openThreads[]` 新增可选 `dueFrom/dueTo`（正整数且 `dueFrom <= dueTo`）；`mergeLedger` 从 Critic `continuityDelta.threads` 保留这两个字段，`validateLedgerObject` 校验合法性。
+- `assemble-context` 的 `layers.ledger.unresolvedThreads` 会附带 `urgency`（已逾期/回收期内/即将到期/已排期/未排期），普通章最多 10 条、`--final` 16 条；`novel_cli validate` 对未回收的到期/临期伏笔给非阻断 `warnings`（不阻塞提交）。
+- `ledger.worldFacts[]`（可选，顶层；`LEDGER_KEYS` 已纳入）：每条 `{chapter, kind, subject, change}`，`kind` 支持 `item|location|secret|faction|event`（也接受中文同义词）；`mergeLedger` 从 Critic `continuityDelta.worldFacts` 追加并去重，`validateLedgerObject` 校验；`assemble-context` 只注入已提交章节（`chapter < N`）最近 20 条到 `layers.ledger.worldFacts`，并在 Prompt 上下文的连续性台账中呈现；完整文件仍以磁盘为准。
+- `build-prompt` 的 Writer/Critic 模板会把这些稳定事实和伏笔到期状态一起注入；Critic 输出 JSON 可选增加 `continuityDelta.worldFacts`（物品归属/位置变化、秘密知情者、势力变化等），只写正文已发生事实，不写计划/猜测/谎言。
+
+## 五、`repairInstructions`（确定性诊断投影）
 
 `analyzeProseStyle()` 返回值新增：
 
@@ -129,7 +178,7 @@ node <skill_dir>/scripts/novel_cli.mjs audit-upload <novel-dir>
 - `audit-upload` 顶层返回 `repairInstructions`/`repairSummary`（把逐章 style 指令与文件/标题/目录/上传结构问题合并）；
 - `auto-volume submit` 捕获可修复失败后，把指令写入运行记录的 `lastRepairInstructions`，`auto-volume next` 在 `action:"repair"` 时返回该字段并把可读行并入 `lastIssues`；仍保持原有 `maxRepair` 次数/状态机门禁。
 
-## 五、`clean-draft`（模型输出清洗）
+## 六、`clean-draft`（模型输出清洗）
 
 `scripts/lib/draft-cleaning.mjs` 的 `cleanDraft(raw)` 采用保守规则：
 
@@ -142,7 +191,31 @@ node <skill_dir>/scripts/novel_cli.mjs audit-upload <novel-dir>
 
 返回 `{cleaned, originalChars, cleanedChars, removedChars, skipped, changes[]}`。`commit-chapter` 会在读取草稿后自动调用同一清洗器（并在返回值 `draftCleaning` 披露），然后再做防复演与红线门禁；被清洗掉的内容不会进入稳定正文。清洗只去元信息，不替代 Writer 写作、Critic 验收或任何门禁。
 
-## 六、变更维护
+## 七、P2：草稿快照、文风母本与可选双稿抽卡
+
+### 7.1 草稿快照（`draft-snapshots.mjs`）
+
+- 位置：Obsidian `.ani-novel/versions/chapter-NNN/`、Standard `workspace/versions/chapter-NNN/`；目录已从 `listNovelDiskFiles`/`state.files` 扫描中排除，不属于权威正文/台账，不参与 `validate` 或 `sync-hashes`。
+- `saveDraftSnapshot` 每次写入 `attempt-NNN.md` 与 `meta.json`；记录 `chapter/attempt/file/createdAt/reason/failureCode/source/chars/sha256`；默认 `keep=10`（可 1–50），超出自动清理最旧文件。写失败不覆盖稳定章节。
+- 自动触发：`auto-volume submit` 在 Critic 非 accepted（含 `critic-rejected:repair` / `critic-replan`）、commit 可修复拒绝（`commit-rejected:<CODE>`）、不可修复阻断（`commit-blocked:<CODE>`）时保存本次提交的原始草稿，快照路径写入错误详情 `snapshot` 与失败记录；不增加重写次数。稳定章节仍只由 `commit-chapter` 原子门禁写入。
+- 手动触发：外部去 AI 味 Skill/润色稿、抽卡未采用稿、人工尝试稿用 `snapshot-draft` 保存（建议 `--source external-polish|gacha|manual`），供对比；`list-drafts` 只读查看（新→旧），`show-draft --chapter N [--attempt K]` 读取指定/最新快照。**没有自动回滚稳定正文的命令**，作者主权不变。
+
+### 7.2 文风母本 `styleSample`
+
+- `style-sample <novel-dir> --set "<样章>"` 或 `--file <path>`：写入项目 `novel-state.yaml` 的 `styleSample` 字段，UTF-8 整理换行、去首尾空白，上限 1600 字符（超限 `STYLE_SAMPLE_TOO_LONG`，退出码 2）；`--clear` 删除；不带参数显示当前值；`--show` 等价于显示。
+- `assemble-context` 返回 `layers.styleSample`（截取 ≤1600 字），并在 `budget.sections.styleSampleChars` 计数；作者未提供时为 `null`。
+- 只注入 Writer 合同 / Repair / Expand / Trim（`renderContextForWriter`）；**不注入 Critic**，避免把样章当权威事实。Prompt 标明：“最高文风优先级，但只学断句节奏、句长落差、分段疏密、用词颗粒度、对话语气与镜头推进；严禁照搬母本人名/地名/剧情/设定，不得因此新增设定或事件；与本书硬规则/红线冲突以硬规则为准。”
+- 样章是作者主观文风偏好，不替代 04/10 红线、`check-style`、防复演、独立 Critic 或 `commit-chapter` 门禁。
+
+### 7.3 可选双稿抽卡 `gacha-prompt`
+
+- **默认关闭、显式命令才用**：不会自动生成多稿、不会自动调用模型、不会改写任何章节/状态；建议只在第 1 章开篇、黄金三章或关键转折章用。
+- `gacha-prompt <novel-dir> --chapter N [--focus opening|beats] [--brief "..."] [--out-dir <dir>]` 返回两版提示词（`A 冲突直给版`：首句进入具体冲突/压力/行动、前 300 字明确目标阻力代价、短句高密度；`B 悬念/人物反差版`：从具体场景细节/动作/潜台词对话切入，前 300 字内必须有冲突信号、禁止慢热写景）。两版共享同一章节卡、brief、上下文预算与硬规则，但切入方式/节奏必须明显不同。
+- `focus=opening`（默认）：每版要求输出 3–5 个场景节拍 + 开篇约 300 字候选样稿；`focus=beats`：只输出 3–5 个候选场景节拍（目标→阻力→变化→钩子方向），不写正文。提示词明确“候选阶段，不直接落盘、不替代正常 Writer→Critic→commit”，不声称通过 Critic。
+- 作者选定一版后：把选中稿保存为正式草稿，进入正常 `build-prompt --role writer --task write_chapter`（或直接以选中稿作为草稿走预检）→ `check-style`/`clean-draft` → 独立 Critic → `commit-chapter`；未采用候选可用 `snapshot-draft --source gacha` 留存。
+- `--out-dir <dir>` 会写 `gacha-chNNN-A.md` / `gacha-chNNN-B.md` 并返回路径；不传则 JSON 内直接返回两版 `prompt`，便于宿主调用。绝不默认开启、绝不重复计费/自动追加调用。
+
+## 八、变更维护
 
 - 改阈值只改 `platform-rules.mjs`（并 bump `PLATFORM_RULES_VERSION`）；改词表/预算只改 `prose-style.mjs`；提示词会自动跟随，无需在模板里复制阈值。
 - 改 `prompt-contracts.mjs` 的结构/合同须同步更新本文件并 bump `PROMPT_CONTRACT_VERSION`。

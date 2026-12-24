@@ -85,6 +85,7 @@ node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role criti
 3. **输出合同**：只接收纯净章节文本；若返回解释、摘要、对比或 Markdown 代码围栏，先剥离并只保留正文。若该 Skill 改动了情节事实、对白信息或章节结构，弃用其输出并回到 Writer 原稿。
 4. **优先级**：本文件红线与 `check-style` 口径 > 导入 Skill 的通用规则 > 一般文风偏好。外部 Skill 的“人类区间”不得用来解释超预算的套话或超密度比喻；`check-style` 的 warnings 仍须按第四节处理。
 5. **复检**：润色稿先重跑 `check-overlap` 与 `check-style`，再进入独立 Critic；不得因调用外部 Skill 跳过任何门禁或 `commit-chapter`。
+6. **P2 候选留档**：外部润色返回的原稿/弃用稿、抽卡未采用稿可用 `novel_cli snapshot-draft <novel-dir> --chapter N --draft <path> --source external-polish|gacha --reason "..."` 保存到 `versions/chapter-NNN/`（最多保留 10 个），以便对比追溯；这只保存草稿快照，不改变稳定正文。若作者提供 ≤1600 字样章笔风母本（`style-sample --set/--file`），Writer/修复 Prompt 会以“最高文风优先级但只学写法、禁搬人名剧情、红线优先”注入；样章不进入 Critic 的权威事实上下文。
 
 ### Step C：番茄小说上传版硬规范（默认生效，防 `fanqie-publisher` 分卷/截断出错）
 
@@ -137,6 +138,16 @@ node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role criti
 - `repair`：问题可通过一次保留既定事件结果的局部修订解决（含漏写新长期角色外貌特征、套话/禁用词/高敏词/禁用句式、弱模板词超预算、破折号 >0、逗号处乱换行、单段 >150 字、局部逻辑瑕疵，以及短标题超长/非全书终章出现大结局标记、文件名/首行/对照表不一致、Markdown 残留、单章字数越界或上传扫描目录混入杂项等可局部修复项；职场类含行业硬核操作大段、硬核金融词堆砌、开局 300 字无身份冲突、对话占比 <50% 或大段独白、破折号未清零、碎片分行、全名/地名每句复读、假大结局式收束）。
 - `replan`：章节目标与总纲、卷大纲、人物长期设计或稳定事实结构性冲突，仅改文字无法解决。
 
+### 2.1 有限二审（P1，可选 / auto-volume `--verify-high`）
+
+二审不是让两个模型投票，而是只对高风险结论做误报过滤；默认单 Critic 不变，启用后按以下协议执行：
+
+1. Critic 每条 issue 必须带唯一 `id`（如 `I1`）；`build-prompt --role critic` 已固化该字段。Critic 非 accepted 或列出 `critical/high` issues 时，才需要 Verifier。
+2. 用 `build-prompt <novel-dir> --role verifier --task verify --chapter N --draft <草稿> --issues <critic-issues.json>` 生成只读复核提示词；Verifier 子智能体返回 JSON 数组：每条 `{id, verdict:"confirmed"|"dismissed", reason, minimalFix?}`，必须覆盖每个 high/critical，整体至少覆盖 `ceil(50%)` 的初审 issues；缺失的非 high 条目保守按 confirmed 处理。
+3. 用 `apply-verifier <novel-dir> --critic <critic.json> --verifier <verifier.json> --out merged-critic.json` 合并：dismissed 的问题从 issues 移除并记入 `summary.dismissedDetails`；若所有 issues 都 dismissed 且 Critic 具备 `continuityDelta/actualTension`，则 `repair/replan` 可被二审改为 `accepted`；若原 accepted 但确认 high/critical，则降级为 `repair`（critical 为 `replan`）；其余保留原裁决只修 confirmed 项。
+4. auto-volume：`auto-volume start ... --verify-high` 启用策略；`auto-volume submit ... --verify <verifier.json>` 传入合并输入（不传时若策略触发则抛 `VERIFIER_REQUIRED`，**不消耗重写次数**，不落盘）。合并后的 verdict 写入 `.ani-novel/autorun/merged-critic-chNNN.json` 供 `commit-chapter` 使用；成功提交后运行记录/返回结果带 `verification` 摘要，`repairs` 不增加。
+5. 覆盖不足（`VERIFIER_COVERAGE_INSUFFICIENT`）或 Verifier 格式错误不得自动继续；verdict 仍非 accepted 时按本文件第五节原重写/阻断流程走。二审不替代作者抽检，也不改变 `maxRepair`。
+
 ### 3. 连续性增量（`continuityDelta`）抽取规则
 
 **只抽取最终待提交正文中已经发生的事实**，绝不把计划、威胁、谎言或猜测写入账本：
@@ -146,6 +157,8 @@ node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role criti
 - `threads`：本章新建立（`open`）、推进（`advanced`）或已回收（`resolved`）的伏笔/承诺/冲突。
 - `timelineEvents`（可选）：本章推进的时间线节点（`{ time, event, location }`），供自动同步至 `03_台账/时间线.md`。
 - `changes`：1–5 条本章关键事实变化短句，写入 `continuity` 日志。
+- `worldFacts`（可选，P1）：本章明确发生的物品/地点/秘密/势力/事件变化，`[{kind:"item|location|secret|faction|event", subject, change}]`；只记正文已发生事实，由 `commit-chapter` 追加到 `ledger.worldFacts` 并在后续 `assemble-context` 注入。
+- `threads[]` 可选增加 `dueFrom/dueTo`（正整数，`dueFrom <= dueTo`）：给伏笔/承诺设置计划回收窗口；后续上下文按紧急度排序，`validate` 对逾期/临期给非阻断 warning。无到期字段的旧账本继续兼容。
 
 ### 4. 新角色建档（`newCharacterProfiles`）与实际张力（`actualTension`）
 

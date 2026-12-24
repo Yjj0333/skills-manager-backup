@@ -81,6 +81,12 @@ function renderContextForWriter(layers) {
   if (design?.world) {
     parts.push(section("世界观与硬规则（预算裁剪后；完整文件以磁盘为准）", design.world));
   }
+  if (layers?.styleSample) {
+    parts.push(section(
+      "样章笔风母本（最高文风优先级，但只学写法；与本书硬规则/红线冲突时以硬规则为准）",
+      "只模仿下方母本的断句节奏、句长落差、分段疏密、用词颗粒度、对话语气与镜头推进感；严禁照搬母本的人名、地名、具体剧情或设定，也不要因为模仿而新增设定/人物/事件。\n\n" + layers.styleSample,
+    ));
+  }
   if (Array.isArray(layers?.characters) && layers.characters.length) {
     parts.push(section("本章相关人物卡（长期设计，不等于已经发生）", layers.characters.map((c) => `### ${c.name}（${c.id}）\n${compact(c.content)}`).join("\n\n")));
   }
@@ -91,6 +97,7 @@ function renderContextForWriter(layers) {
       characters: ledger.characters ?? [],
       worldRules: ledger.worldRules ?? [],
       unresolvedThreads: ledger.unresolvedThreads ?? [],
+      worldFacts: ledger.worldFacts ?? [],
       timelineTail: ledger.timeline ?? [],
       continuityTail: ledger.continuity ?? [],
     };
@@ -129,6 +136,7 @@ function renderContextForCritic(layers) {
       characters: ledger.characters ?? [],
       worldRules: ledger.worldRules ?? [],
       unresolvedThreads: ledger.unresolvedThreads ?? [],
+      worldFacts: ledger.worldFacts ?? [],
       timelineTail: ledger.timeline ?? [],
       continuityTail: ledger.continuity ?? [],
     })));
@@ -200,7 +208,7 @@ ${renderContextForCritic(layers)}
 字段按 references/07-file-contracts-and-schemas.md 的 Critic JSON 合同：
 - \`verdict\`: "accepted" | "repair" | "replan"
 - \`summary\`: 一句话验收结论
-- \`issues\`: 数组；每项含 \`severity\`（critical/high/medium/low）、\`category\`、\`quote\`（原文短摘录）、\`problem\`、\`fixDirection\`；无问题为 []
+- \`issues\`: 数组；每项含唯一 \`id\`（如 "I1"、"I2"）、\`severity\`（critical/high/medium/low）、\`category\`、\`quote\`（原文短摘录）、\`problem\`、\`fixDirection\`；无问题为 []。若启用二审，Verifier 将按这些 id 逐条给出 confirmed/dismissed。
 - \`continuityDelta\`: 只记录最终草稿中已经发生的事实净变化：\`characterUpdates\`, \`worldRules\`, \`threads\`, \`timelineEvents\`, \`changes\`；没有就给空数组
 - \`newCharacterProfiles\`: 新长期角色档案（最多 5 份；正文必须给出可引用外貌特征），无则 []
 - \`actualTension\`: \`{tension: 0-100, emotion:{kind,intensity}, function, evidence:[逐字短摘录], confidence:0-1}\`
@@ -324,6 +332,133 @@ export function buildPromptContract({
     role: normalizedRole,
     task: normalizedTask,
     chapter,
+    charCount: prompt.length,
+    prompt: prompt.trim() + "\n",
+  };
+}
+
+/**
+ * Read-only golden-three-chapters diagnosis prompt (番茄过签/首秀留存).
+ * Deterministic preflight stats are included so the reviewer checks evidence instead of guessing.
+ */
+export function buildGoldenThreeAuditPrompt({
+  state,
+  chapters = [],
+  brief = null,
+  synopsis = null,
+  designPreview = "",
+}) {
+  const chapterBlocks = chapters.map((ch) => {
+    const reps = Array.isArray(ch.repairInstructions) ? ch.repairInstructions.slice(0, 16) : [];
+    const repLines = reps.length
+      ? reps.map((r, i) => `${i + 1}. [${r.severity ?? "info"}] ${r.rule ?? "问题"}${r.quote ? `（原文：${r.quote}）` : ""}：${r.problem ?? ""} → ${r.fixDirection ?? ""}`).join("\n")
+      : "（确定性体检未发现硬告警；仍请结合语境判断。）";
+    const stats = [
+      `正文字数=${ch.chars ?? "?"}`,
+      ch.style ? `破折号=${ch.style.dashHits ?? "?"}` : "",
+      ch.style ? `对话占比=${Math.round((ch.style.dialogueRatio ?? 0) * 100)}%` : "",
+      ch.style?.lengthStatus ? `字数状态=${ch.style.lengthStatus}` : "",
+    ].filter(Boolean).join("；");
+    const text = String(ch.text ?? ch.excerpt ?? "").trim();
+    return `### 第${ch.chapter}章 ${ch.title ?? ""}（${stats}）
+确定性体检指令（不替代你的阅读判断）：
+${repLines}
+
+正文${ch.truncated ? "（超出送审节选上限，仅展示前部）" : ""}：
+\`\`\`markdown
+${text}
+\`\`\``;
+  }).join("\n\n");
+
+  const prompt = `# ANI 黄金三章过签 & 首秀留存诊断（v${PROMPT_CONTRACT_VERSION}）
+
+## 身份与边界
+你是番茄小说资深签约责编，同时模拟 3 位挑剔的番茄老书虫。对《${state?.title ?? "未命名新书"}》的前 ${chapters.length} 章做一次**实战级「黄金三章过签 & 首秀留存率综合诊断」**。
+- 只读诊断：不直接改写章节、不修改设定/大纲/账本，不替作者重新规划后续剧情；只输出一份 Markdown 诊断报告。
+- 放行优先：如果整体已达 S/A 且没有真实影响签约/留存的硬伤，必须明确写「✅ 前三章已达过签标准，可直接进入后续写作，无需反复回炉」，最多补 0–1 条可选锦上添花建议；不要为了显得严格而硬挑毛病。
+- 只列能从送审正文、设定或确定性体检中举证的问题；每条扣分点给出章号、位置/原文短摘录与影响。
+
+## 送审资料
+- 频道/模式/题材：${state?.channel ?? "未指定"} / ${state?.scope ?? "long"} / ${state?.genre ?? "未指定"}
+- 书名：${state?.title ?? "未命名"}
+- 作者补充 brief：${brief || "（无）"}
+- 简介/卖点：${synopsis || "（未提供；不要编造，按正文与设定判断）"}
+- 设定/总纲节选：${compact(designPreview).slice(0, 1200) || "（无）"}
+
+## 第 1–3 章正文与确定性预检
+${chapterBlocks || "（未找到已提交的前三章正文；无法诊断，请先写完并提交第 1–3 章。）"}
+
+## 必须输出的 5 块结构（Markdown 报告）
+1. **【综合过签评级与留存预估】**：给出 S（必签爆款潜质）/ A（稳过签约，可直接定稿）/ B（有明显硬伤需修）/ C（极易拒签）评级、前三章读完留存率预估（%），以及一句话总判（能否过签 / 能否过 10 万字首秀验证）。
+2. **【开篇 300 字与核心钩子检验】**：第 1 章前 300 字有没有立刻立住冲突/悬念/金手指/身份反差？书名、简介与开篇预期是否一致？若不合格，指出具体缺失。
+3. **【3 个真实读者弃书卡点定位】**：精准点名「第 X 章」哪一段节奏拖沓、铺垫太慢、爽点延后、信息过载、对白发虚或人物发飘；老书虫大概率在哪里划走，引用原文定位。
+4. **【3 条可立刻照改的「拉升留存」爆改方案】**：每条给“改哪里 + 怎么改 + 预期效果”；至少 1 条直接写一段 **150 字以内、可直接替换的开篇/钩子示范稿**（示范稿只能作为替换参考，不要整章重写）。能按章区分时逐章给出最小改动顺序。
+5. **【前三章人物/性别/设定一致性与合规自查】**：核查人物姓名/性别/称呼/关系/知情边界是否漂移，设定与金手指是否前后一致，是否命中番茄签约红线/高敏词/去 AI 味硬伤；列出必须修的硬伤（若有）与可保留的优点。
+
+## 输出纪律
+- 先读完三章正文再判断；体检指令（禁用套话/破折号/字数等）只是辅助，不得用体检统计代替阅读结论，也不要漏掉体检已指出的真实硬伤。
+- 明确区分「必须修的硬伤」与「可选的锦上添花」；不要把个人审美偏好伪装成硬伤。
+- 最终只输出诊断报告 Markdown，不要输出解释、寒暄、JSON 围栏或无证据的泛泛建议。
+`;
+  return {
+    promptVersion: PROMPT_CONTRACT_VERSION,
+    role: "reviewer",
+    task: "golden3_audit",
+    charCount: prompt.length,
+    prompt: prompt.trim() + "\n",
+  };
+}
+
+/**
+ * Optional two-variant "gacha" prompt for chapter opening / beats planning only (P2).
+ * It never auto-calls a model and never auto-replaces the normal single-draft workflow.
+ */
+export function buildGachaPrompt({
+  state,
+  layers,
+  chapter,
+  focus = "opening",
+  variant = "A",
+  brief = null,
+}) {
+  const v = String(variant).toUpperCase() === "B" ? "B" : "A";
+  const isBeats = focus === "beats";
+  const label = v === "A" ? "冲突直给版" : "悬念/人物反差版";
+  const direction = v === "A"
+    ? "Variant A【冲突直给】：第一句就进入具体冲突/压力/行动，前 300 字给出清晰目标、阻力与代价；短句推进、信息密度高，不用天气/背景铺垫开场，结尾抛出实际事件钩子。"
+    : "Variant B【悬念/人物反差】：从一个具体场景细节、动作或一句带潜台词的对话切入，用身份反差/异常信息制造追问；但前 300 字内必须出现明确冲突信号，禁止慢热写景、哲理铺垫或纯氛围开场。与 Variant A 的切入方式与节奏应明显不同，服从同一章卡与硬规则。";
+  const taskText = isBeats
+    ? `请先不要写完整正文。只产出第 ${chapter} 章的 3–5 个候选场景节拍（每拍：场景目标 → 遭遇阻力 → 局面变化 → 章尾钩子方向），并注明这一版如何落实本章章节卡与作者 brief。`
+    : `请产出第 ${chapter} 章的两部分候选：① 3–5 个场景节拍（场景目标 → 遭遇阻力 → 局面变化 → 章尾钩子方向）；② 开篇前 300 字左右的候选样稿（纯正文、可直接评估的强钩子开场，不要续写全章）。`;
+  const prompt = `# ANI 双稿抽卡候选提示词（v${PROMPT_CONTRACT_VERSION}｜${v} ${label}）
+
+## 身份与任务边界
+你是 ANI 网文工作流的候选策划 Writer。${taskText}
+- 这是可选的候选方案阶段，默认关闭；只生成候选，不直接落盘为章节，不替代正常 Writer→Critic→commit 流程。
+- 作者选定其中一版后，才进入正常单章写作（build-prompt --role writer --task write_chapter）；不要把两版拼接，不要一次输出完整章节。
+- 重大转折（主要角色死亡、核心 CP 确立/反转、结局走向）若未获授权，先停下给 2–3 个方向，不擅自决定；计划不是事实。
+
+## 本版差异化方向
+${direction}
+
+## 项目硬约束
+${buildHardRules(state)}
+
+${renderContextForWriter({ ...layers, brief: brief ?? layers?.brief ?? null })}
+
+## 输出合同
+- 只输出候选节拍/开篇样稿本身（Markdown 小标题可用）：不输出解释、寒暄、自检、字数统计、英文思考或 \`<think>\`。
+- 开篇样稿必须遵守上面全部红线（字数不会单独校验，但不要用破折号、禁用语、高敏词或超长段）；节拍提纲不写入样稿正文。
+- 候选只供作者选择；不要声称已通过 Critic，不要修改任何稳定章节、台账或世界事实。
+`;
+  return {
+    promptVersion: PROMPT_CONTRACT_VERSION,
+    role: "writer",
+    task: "gacha",
+    chapter,
+    focus: isBeats ? "beats" : "opening",
+    variant: v,
+    label,
     charCount: prompt.length,
     prompt: prompt.trim() + "\n",
   };

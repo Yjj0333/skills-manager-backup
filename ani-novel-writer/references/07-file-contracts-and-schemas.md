@@ -23,6 +23,8 @@ files: {}
 updatedAt: "2026-01-01T00:00:00.000Z"
 ```
 
+> 可选 `styleSample`（P2，`style-sample` 管理，≤1600 字）：作者提供的样章笔风母本；`assemble-context` 会以 `layers.styleSample` 注入 Writer/修复 Prompt，Critic 不注入；不写入正文或台账。草稿/被拒稿快照保存在 `workspace/versions/chapter-NNN/`（Obsidian 为 `.ani-novel/versions/chapter-NNN/`），不在 `state.files` 跟踪范围内，详见 [12-prompt-contracts.md](./12-prompt-contracts.md) 第七节。
+
 ## 2. 连续性账本 `ledger.yaml`（Obsidian: `.ani-novel/ledger.yaml` / Standard: `book/ledger.yaml`）
 
 ```yaml
@@ -56,6 +58,13 @@ openThreads:
     status: open # open | advanced | resolved
     introducedChapter: 0
     lastAdvancedChapter: 0
+    dueFrom: 3 # 可选，正整数；计划开始回收的章号
+    dueTo: 8 # 可选，正整数；计划完成回收的章号（dueFrom <= dueTo）
+worldFacts: # 可选，P1：正文已发生的物品/地点/秘密/势力/事件变化（只追加）
+  - chapter: 1
+    kind: item # item | location | secret | faction | event
+    subject: 账册底联
+    change: 林辰持有并当众亮出底联
 timeline:
   - chapter: 1
     time: 第一日深夜
@@ -289,7 +298,7 @@ points:
 
 ## 10. Critic 独立验收 JSON 合同（供 `commit-chapter --critic` 使用）
 
-> P0 起 `build-prompt --role critic` 生成的模板约定：`issues[]` 每项使用 `{severity, category, quote, problem, fixDirection}`，其中 `quote` 是待验收草稿中可逐字定位的短摘录；无问题时必须为 `[]`。`verdict:"accepted"` 时 `issues` 也应为空（或仅保留已解释的非阻断备注，不得借此绕过硬门禁）。
+> P0/P1 起 `build-prompt --role critic` 生成的模板约定：`issues[]` 每项使用 `{id, severity, category, quote, problem, fixDirection}`，其中 `id` 为唯一问题编号（如 `I1`，Verifier 按它逐条复核），`quote` 是待验收草稿中可逐字定位的短摘录；无问题时必须为 `[]`。`verdict:"accepted"` 时 `issues` 也应为空（或仅保留已解释的非阻断备注，不得借此绕过硬门禁）。
 
 ```json
 {
@@ -314,8 +323,13 @@ points:
         "id": "thread-002",
         "kind": "mystery",
         "text": "旧仓货单上的陌生印章归属",
-        "status": "open"
+        "status": "open",
+        "dueFrom": 3,
+        "dueTo": 8
       }
+    ],
+    "worldFacts": [
+      { "kind": "item", "subject": "旧仓钥匙", "change": "林辰当前持有旧仓钥匙" }
     ],
     "timelineEvents": [
       {

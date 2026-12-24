@@ -76,6 +76,7 @@ import {
   runTransactionalWrites,
   saveState,
   setNovelPhase,
+  setStyleSample,
   syncObsidianLedgers,
   validateLedgerObject,
 } from "./lib/novel-store.mjs";
@@ -88,7 +89,9 @@ import { CHAPTER_LENGTH, DASH_LIMIT, PLATFORM_RULES_VERSION } from "./lib/platfo
 import { collectEntityNames, resolveNameList } from "./lib/entity-names.mjs";
 import { auditFanqieUpload } from "./lib/upload-audit.mjs";
 import { cleanDraft } from "./lib/draft-cleaning.mjs";
-import { PROMPT_CONTRACT_VERSION, buildPromptContract } from "./lib/prompt-contracts.mjs";
+import { PROMPT_CONTRACT_VERSION, buildGachaPrompt, buildGoldenThreeAuditPrompt, buildPromptContract } from "./lib/prompt-contracts.mjs";
+import { applyVerifierToCritic } from "./lib/verifier.mjs";
+import { getDraftSnapshot, listDraftSnapshots, saveDraftSnapshot } from "./lib/draft-snapshots.mjs";
 import {
   autoAbort,
   autoClose,
@@ -116,8 +119,11 @@ export {
   MARKET_SOURCES,
   PROMPT_CONTRACT_VERSION,
   analyzeProseStyle,
+  applyVerifierToCritic,
   assertSafeChapterPattern,
   assembleChapterContext,
+  buildGoldenThreeAuditPrompt,
+  buildGachaPrompt,
   buildPromptContract,
   buildMarketContext,
   buildQuickStartSeeds,
@@ -132,10 +138,12 @@ export {
   diagnoseTension,
   diffSnapshots,
   getLayout,
+  getDraftSnapshot,
   getMarketStatus,
   hasDefinedCharacterAppearance,
   hasPrivateUseCharacters,
   listPreferences,
+  listDraftSnapshots,
   markAuthorEdits,
   mergeLedger,
   normalizedProse,
@@ -147,11 +155,13 @@ export {
   pickQuickStartSeed,
   recordMarketPreference,
   recordPreference,
+  saveDraftSnapshot,
   renderMarketRadarHtml,
   runTransactionalWrites,
   scanMarketRadar,
   shingleContainmentRatio,
   stripFrontmatter,
+  setStyleSample,
   transitionAdaptationStatus,
   validateAdaptationObject,
   validateAndNormalizeSummary,
@@ -162,6 +172,8 @@ const COMMAND_LIST = [
   "check-overlap", "check-style", "commit-chapter", "audit-upload", "auto-volume",
   "advance-volume", "set-phase", "assemble-context", "pref",
   "build-prompt", "clean-draft",
+  "apply-verifier", "golden3-audit",
+  "snapshot-draft", "list-drafts", "show-draft", "style-sample", "gacha-prompt",
   "diagnose-tension", "verify-evidence", "split-reference", "radar-score",
   "adapt-proposal", "approve-adaptation", "stats", "export-txt",
   "market-scan", "market-status", "market-history", "market-context",
@@ -462,7 +474,18 @@ async function cmdValidate(positional) {
 
   const ledgerRaw = await readOptional(path.join(novelDir, layout.ledgerRel));
   if (ledgerRaw !== null) {
-    try { errors.push(...validateLedgerObject(parseYaml(ledgerRaw))); }
+    try {
+      const ledgerObj = parseYaml(ledgerRaw);
+      errors.push(...validateLedgerObject(ledgerObj));
+      for (const t of ledgerObj?.openThreads ?? []) {
+        if (t?.status === "resolved" || !Number.isInteger(t?.dueTo)) continue;
+        if (t.dueTo < state.nextChapter) {
+          warnings.push(`伏笔/承诺「${t.id}」计划第 ${t.dueFrom ?? "?"}–${t.dueTo} 章回收，截至下一章第 ${state.nextChapter} 章已逾期未回收。`);
+        } else if (t.dueTo - state.nextChapter <= 2) {
+          warnings.push(`伏笔/承诺「${t.id}」将于第 ${t.dueTo} 章到期，请在本卷后续章节安排铺垫或回收。`);
+        }
+      }
+    }
     catch (err) { errors.push(`${layout.ledgerRel} YAML 解析失败：${err.message}`); }
   }
 
@@ -1127,6 +1150,194 @@ async function cmdCleanDraft(positional, flags) {
   return { ok: true, inputPath, ...result };
 }
 
+async function cmdApplyVerifier(positional, flags) {
+  if (!positional[0] || !flags.critic || !flags.verifier) {
+    throw new CliError("INVALID_ARGS", "用法: apply-verifier <novel-dir> --critic <critic.json> --verifier <verifier.json> [--out <merged-critic.json>]");
+  }
+  const criticPath = path.resolve(String(flags.critic));
+  const verifierPath = path.resolve(String(flags.verifier));
+  const criticRaw = await readFile(criticPath, "utf8");
+  const verifierRaw = await readFile(verifierPath, "utf8");
+  const reviewInput = parseJsonOrYaml(criticRaw, criticPath);
+  const verifierInput = parseJsonOrYaml(verifierRaw, verifierPath);
+  let merged;
+  try {
+    merged = applyVerifierToCritic(reviewInput, verifierInput);
+  } catch (err) {
+    if (err instanceof CliError) throw err;
+    throw new CliError("VERIFIER_MERGE_FAILED", `Verifier 合并失败：${err?.message ?? err}`);
+  }
+  if (flags.out) {
+    const outPath = path.resolve(String(flags.out));
+    await atomicWrite(outPath, `${JSON.stringify(merged.review, null, 2)}\n`);
+    return { ok: true, outPath, summary: merged.summary, review: { verdict: merged.review.verdict, issues: merged.review.issues } };
+  }
+  return { ok: true, summary: merged.summary, review: merged.review };
+}
+
+async function cmdGolden3Audit(positional, flags) {
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: golden3-audit <novel-dir> [--chapters 1,2,3] [--brief \"...\"] [--synopsis \"...\"] [--out <golden3-prompt.md>]");
+  const novelDir = path.resolve(positional[0]);
+  const { state, layout } = await loadState(novelDir);
+  const rawList = flags.chapters !== undefined && flags.chapters !== true ? String(flags.chapters) : "1,2,3";
+  const wanted = [...new Set(rawList.split(",").map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n >= 1 && n <= 3))].sort((a, b) => a - b);
+  if (!wanted.length) throw new CliError("INVALID_ARGS", "--chapters 仅支持 1–3 章，例如 --chapters 1,2,3");
+  const diskFiles = await listNovelDiskFiles(novelDir, layout);
+  const collected = await collectEntityNames(novelDir, { state, layout });
+  const names = await resolveNameList({
+    namesFlag: flags.names,
+    namesFile: flags["names-file"] ? String(flags["names-file"]) : null,
+    baseNames: collected.names,
+  });
+  const genre = resolveGenreFlag(flags, state);
+  const chapterItems = [];
+  const summaryInfo = [];
+  const missing = [];
+  for (const n of wanted) {
+    const rel = layout.findChapterRel(diskFiles, n);
+    const raw = rel ? await readOptional(path.join(novelDir, rel)) : null;
+    if (raw === null) { missing.push(n); continue; }
+    const body = stripFrontmatter(raw);
+    const heading = (body.match(/^#{1,6}\s+([^\r\n]+)/)?.[1] ?? "").trim();
+    const title = heading || `第${n}章`;
+    const style = analyzeProseStyle(raw, 3, [], {
+      workplace: isWorkplaceGenre(genre),
+      names,
+      chapter: n,
+      title,
+      finalChapter: false,
+    });
+    const maxTextChars = 5000;
+    const truncated = body.length > maxTextChars;
+    chapterItems.push({
+      chapter: n,
+      title,
+      text: truncated ? `${body.slice(0, maxTextChars)}\n……（正文超出送审节选上限，已截断）` : body,
+      chars: style.charCount,
+      truncated,
+      style: {
+        dashHits: style.dashHits,
+        dialogueRatio: style.dialogueRatio,
+        lengthStatus: style.lengthStatus,
+        repairSummary: style.repairSummary,
+      },
+      repairInstructions: style.repairInstructions.slice(0, 16),
+    });
+    summaryInfo.push({
+      chapter: n,
+      title,
+      path: rel,
+      chars: style.charCount,
+      dashHits: style.dashHits,
+      dialogueRatio: style.dialogueRatio,
+      lengthStatus: style.lengthStatus,
+      warnings: style.warnings.length,
+      repairSummary: style.repairSummary,
+      truncated,
+    });
+  }
+  if (!chapterItems.length) {
+    throw new CliError("GOLDEN3_CHAPTERS_MISSING", `未找到已提交的第 ${wanted.join("、")} 章正文，无法生成黄金三章诊断提示词。`, { missing });
+  }
+  const bpRaw = await readOptional(path.join(novelDir, layout.blueprintRel));
+  const worldRaw = layout.worldRel ? await readOptional(path.join(novelDir, layout.worldRel)) : null;
+  const designPreview = [bpRaw, worldRaw].filter(Boolean).join("\n\n").slice(0, 1200);
+  const synopsis = flags.synopsis !== undefined && flags.synopsis !== true ? String(flags.synopsis) : (state.synopsis ?? "");
+  const built = buildGoldenThreeAuditPrompt({
+    state,
+    chapters: chapterItems,
+    brief: flags.brief !== undefined && flags.brief !== true ? String(flags.brief) : null,
+    synopsis,
+    designPreview,
+  });
+  if (flags.out) {
+    const outPath = path.resolve(String(flags.out));
+    await atomicWrite(outPath, built.prompt);
+    return { ok: true, outPath, promptVersion: built.promptVersion, chapterCount: chapterItems.length, missing, chapters: summaryInfo, charCount: built.charCount };
+  }
+  return { ok: true, promptVersion: built.promptVersion, chapterCount: chapterItems.length, missing, chapters: summaryInfo, charCount: built.charCount, prompt: built.prompt };
+}
+
+async function cmdSnapshotDraft(positional, flags) {
+  if (!positional[0] || !flags.chapter || !flags.draft || flags.chapter === true || flags.draft === true) {
+    throw new CliError("INVALID_ARGS", "用法: snapshot-draft <novel-dir> --chapter N --draft <path> [--reason <text>] [--failure-code <code>] [--source <name>] [--keep 10]");
+  }
+  const novelDir = path.resolve(positional[0]);
+  const { layout } = await loadState(novelDir);
+  const chapter = Number(flags.chapter);
+  const draft = await readFile(path.resolve(String(flags.draft)), "utf8");
+  return saveDraftSnapshot(novelDir, layout, {
+    chapter,
+    draft,
+    reason: flags.reason !== undefined && flags.reason !== true ? String(flags.reason) : "manual",
+    failureCode: flags["failure-code"] !== undefined && flags["failure-code"] !== true ? String(flags["failure-code"]) : null,
+    source: flags.source !== undefined && flags.source !== true ? String(flags.source) : "manual",
+    keep: flags.keep !== undefined && flags.keep !== true ? Number(flags.keep) : undefined,
+  });
+}
+
+async function cmdListDrafts(positional, flags) {
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: list-drafts <novel-dir> [--chapter N]");
+  const novelDir = path.resolve(positional[0]);
+  const { layout } = await loadState(novelDir);
+  const chapter = flags.chapter !== undefined && flags.chapter !== true ? Number(flags.chapter) : null;
+  return listDraftSnapshots(novelDir, layout, { chapter });
+}
+
+async function cmdShowDraft(positional, flags) {
+  if (!positional[0] || !flags.chapter || flags.chapter === true) {
+    throw new CliError("INVALID_ARGS", "用法: show-draft <novel-dir> --chapter N [--attempt K]");
+  }
+  const novelDir = path.resolve(positional[0]);
+  const { layout } = await loadState(novelDir);
+  const attempt = flags.attempt !== undefined && flags.attempt !== true ? Number(flags.attempt) : null;
+  return getDraftSnapshot(novelDir, layout, { chapter: Number(flags.chapter), attempt });
+}
+
+async function cmdStyleSample(positional, flags) {
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: style-sample <novel-dir> [--set \"<样章>\" | --file <path> | --clear | --show]");
+  const novelDir = path.resolve(positional[0]);
+  if (flags.clear === true) return setStyleSample(novelDir, { clear: true });
+  if (flags.file !== undefined && flags.file !== true) {
+    const text = await readFile(path.resolve(String(flags.file)), "utf8");
+    return setStyleSample(novelDir, { text });
+  }
+  if (flags.set !== undefined && flags.set !== true) return setStyleSample(novelDir, { text: String(flags.set) });
+  const { state, layout } = await loadState(novelDir);
+  const sample = typeof state.styleSample === "string" && state.styleSample.trim() ? state.styleSample : null;
+  return { ok: true, styleSample: sample, chars: sample ? Array.from(sample).length : 0, maxChars: 1600, statePath: layout.stateRel };
+}
+
+async function cmdGachaPrompt(positional, flags) {
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: gacha-prompt <novel-dir> --chapter N [--focus opening|beats] [--brief \"...\"] [--budget-chars N] [--out-dir <dir>]");
+  const novelDir = path.resolve(positional[0]);
+  const { state } = await loadState(novelDir);
+  const chapter = flags.chapter !== undefined && flags.chapter !== true ? Number(flags.chapter) : state.nextChapter;
+  if (!Number.isInteger(chapter) || chapter < 1) throw new CliError("INVALID_ARGS", "--chapter 须为正整数");
+  const focus = flags.focus !== undefined && flags.focus !== true ? String(flags.focus) : "opening";
+  if (!["opening", "beats"].includes(focus)) throw new CliError("INVALID_ARGS", "--focus 仅支持 opening 或 beats");
+  let budgetChars;
+  if (flags["budget-chars"] !== undefined && flags["budget-chars"] !== true) {
+    budgetChars = Number(flags["budget-chars"]);
+    if (!Number.isFinite(budgetChars) || budgetChars < 2000) throw new CliError("INVALID_ARGS", "--budget-chars 须为不小于 2000 的数字");
+  }
+  const brief = flags.brief !== undefined && flags.brief !== true ? String(flags.brief) : null;
+  const ctx = await assembleChapterContext(novelDir, { chapter, role: "writer", brief, budgetChars });
+  const outDir = flags["out-dir"] !== undefined && flags["out-dir"] !== true ? path.resolve(String(flags["out-dir"])) : "";
+  const variants = [];
+  for (const v of ["A", "B"]) {
+    const built = buildGachaPrompt({ state, layers: ctx.layers, chapter, focus, variant: v, brief });
+    let outPath = null;
+    if (outDir) {
+      await mkdir(outDir, { recursive: true });
+      outPath = path.join(outDir, `gacha-ch${pad3(chapter)}-${v}.md`);
+      await atomicWrite(outPath, built.prompt);
+    }
+    variants.push({ id: v, label: built.label, charCount: built.charCount, ...(outPath ? { outPath } : { prompt: built.prompt }) });
+  }
+  return { ok: true, promptVersion: PROMPT_CONTRACT_VERSION, chapter, focus, totalChars: ctx.totalChars, budget: ctx.budget, variants };
+}
+
 async function cmdPref(positional, flags) {
   if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: pref <novel-dir> (--add --kind choice|like|dislike --value \"...\" [--scope novel|global] [--excerpt \"...\"] | --list [--limit 20] [--scope all|novel|global])");
   const novelDir = path.resolve(positional[0]);
@@ -1379,6 +1590,13 @@ const COMMANDS = {
   "assemble-context": cmdAssembleContext,
   "build-prompt": cmdBuildPrompt,
   "clean-draft": cmdCleanDraft,
+  "apply-verifier": cmdApplyVerifier,
+  "golden3-audit": cmdGolden3Audit,
+  "snapshot-draft": cmdSnapshotDraft,
+  "list-drafts": cmdListDrafts,
+  "show-draft": cmdShowDraft,
+  "style-sample": cmdStyleSample,
+  "gacha-prompt": cmdGachaPrompt,
   pref: cmdPref,
   "diagnose-tension": cmdDiagnoseTension,
   "verify-evidence": cmdVerifyEvidence,

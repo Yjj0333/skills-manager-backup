@@ -6,6 +6,8 @@
 
 > 整卷全自动时的节点复审同口径：每 10 章与卷末由 `auto-volume next` 触发只读复审，findings 经 `auto-volume review --report` 回写并强制做摘录证据核验（无法定位的条目剔除、不计入阻断）；`critical/high` 立即阻断并交作者处理，绝不自动修改已提交正文（见 [11-auto-volume.md](./11-auto-volume.md)）。
 
+> **黄金三章专项（P1）**：第 1–3 章提交后可运行 `golden3-audit <novel-dir> --out golden3-prompt.md`，生成只读的“过签 & 首秀留存”诊断提示词（S/A/B/C、前 300 字、3 个弃书卡点、3 条含 ≤150 字示范稿的改法、人物/设定/合规自查）。诊断报告不直接改稿；作者选定条目后，用 `build-prompt --role writer --task repair --chapter N --draft <原稿> --repairs <选中诊断文本/JSON>` 生成定向微修提示词，改完仍走 `check-style` + 独立 Critic。详细合同见 [12-prompt-contracts.md](./12-prompt-contracts.md)。
+
 ## 零、单章/片段改稿协议
 
 当作者提供草稿或指向已有稳定章节要求改稿时，严格按以下三步执行：

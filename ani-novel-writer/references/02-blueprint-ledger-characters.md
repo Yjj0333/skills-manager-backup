@@ -77,6 +77,9 @@ openThreads:
     status: open
     introducedChapter: 0
     lastAdvancedChapter: 0
+    dueFrom: 3       # 可选（P1）：计划开始回收的章号，正整数
+    dueTo: 8         # 可选（P1）：计划完成回收的章号，dueFrom <= dueTo
+worldFacts: []        # 可选（P1）：正文已发生的物品/地点/秘密/势力/事件变化 [{ chapter, kind, subject, change }]
 timeline: []       # 可选：按章推进的时间线节点 [{ chapter, time, event, location }]
 continuity: []
 ```
@@ -84,11 +87,13 @@ continuity: []
 ### 字段红线（CLI `validate` 会强制拦截）
 
 - `version`：必须为整数 `1`。
-- 允许顶层键固定为 `version`、`decisions`、`characters`、`worldRules`、`openThreads`、`timeline`（可选）、`continuity`。
+- 允许顶层键固定为 `version`、`decisions`、`characters`、`worldRules`、`openThreads`、`worldFacts`（可选，P1）、`timeline`（可选）、`continuity`。
 - `characters[*].id`：小写英文/数字短横线（如 `hero`、`mentor-lu`），与标准布局文件名或 Obsidian 人物卡 frontmatter 中的 `id` 一一对应，角色改名后 `id` 保持不变。
 - `characters[*].knowledge`、`relationships`、`items`、`abilities` 与 `worldRules[*].exceptions`：**必须是字符串数组**；空数组写 `[]`。
 - `relationships` 每项**必须**写成 `"对方角色ID: 当前关系——已成立依据"` 形式的单个字符串，**绝不能写成 `{ id, type, note }` 对象**。
 - `openThreads[*].kind` 仅允许 `promise` | `mystery` | `conflict`；`status` 仅允许 `open` | `advanced` | `resolved`；开篇已有线索的 `introducedChapter` 与 `lastAdvancedChapter` 为 `0`。
+- `openThreads[*].dueFrom/dueTo`（可选，P1）：必须为正整数且 `dueFrom <= dueTo`；`assemble-context` 会据此按已逾期/回收期内/即将到期/已排期/未排期排序注入，`validate` 对逾期/临期未回收给非阻断 warning。
+- `worldFacts[*]`（可选，P1）：每条 `{ chapter, kind, subject, change }`，`kind` 允许 `item|location|secret|faction|event`（或中文同义词 物品/地点/秘密/势力/事件）；由 Critic `continuityDelta.worldFacts` 经 `commit-chapter` 只追加正文已发生的变化，用于后续上下文。
 - 未确认内容直接省略，不进入 `decisions`。
 
 ## 四、单角色档案规划（Obsidian 人物卡 / 标准角色档）

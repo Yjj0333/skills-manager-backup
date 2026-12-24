@@ -30,6 +30,8 @@ import {
 import { analyzeProseStyle } from "./prose-style.mjs";
 import { parseYaml, stringifyYaml } from "./simple-yaml.mjs";
 import { auditFanqieUpload } from "./upload-audit.mjs";
+import { applyVerifierToCritic, needsVerifier } from "./verifier.mjs";
+import { saveDraftSnapshot } from "./draft-snapshots.mjs";
 
 export const AUTORUN_DIR_REL = ".ani-novel/autorun";
 const LOCK_STALE_MS = 10 * 60 * 1000;
@@ -446,6 +448,7 @@ export async function autoStart(novelDir, opts = {}, deps = {}) {
   const maxChapters = opts["max-chapters"] !== undefined ? parseNonNegativeInt(opts["max-chapters"], "--max-chapters") : 0;
   const strictTension = opts["strict-tension"] === true;
   const finalVolume = opts["final-volume"] === true;
+  const verifyHigh = opts["verify-high"] === true;
 
   const now = new Date().toISOString();
   const run = {
@@ -468,6 +471,7 @@ export async function autoStart(novelDir, opts = {}, deps = {}) {
       strictTension,
       maxChapters,
       finalVolume,
+      verifyHigh,
     },
     status: "running",
     cursor: {
@@ -768,6 +772,7 @@ async function recordRepairableFailure(novelDir, run, failure) {
     code: failure.code,
     message: failure.message,
     repairSummary: failure.repairSummary ?? null,
+    ...(failure.snapshot ? { snapshot: failure.snapshot } : {}),
     at: new Date().toISOString(),
     attempt,
   };
@@ -838,7 +843,56 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
   if (!review || typeof review !== "object") {
     throw new CliError("INVALID_CRITIC_FILE", "Critic 文件必须是 JSON 对象。", undefined, 2);
   }
+  // P1 limited second-pass Verifier: only when explicitly requested, or when --verify-high and Critic
+  // is non-accepted / raises high-risk issues. Missing verifier does not consume rewrite attempts.
+  let verification = null;
+  const verifyPath = typeof opts.verify === "string" && opts.verify.trim() ? path.resolve(opts.verify) : "";
+  let criticForCommit = path.resolve(String(opts.critic));
+  if (verifyPath || (run.policy?.verifyHigh === true && needsVerifier(review))) {
+    if (!verifyPath) {
+      throw new CliError(
+        "VERIFIER_REQUIRED",
+        "本轮启用了 --verify-high：Critic 非 accepted 或含 critical/high 问题，需先用 build-prompt --role verifier 生成复核提示词并产出 verifier JSON，再带 --verify <verifier.json> 重新 submit（不消耗重写次数）。",
+        { chapter, criticVerdict: review.verdict ?? null, issues: Array.isArray(review.issues) ? review.issues : [] },
+        2,
+      );
+    }
+    let verifierRaw;
+    try {
+      verifierRaw = await readFile(verifyPath, "utf8");
+    } catch (err) {
+      throw new CliError("INVALID_VERIFIER_FILE", `Verifier 文件无法读取：${err.message}`, undefined, 2);
+    }
+    let verifierInput;
+    try {
+      verifierInput = parseJsonOrYaml(verifierRaw, verifyPath);
+    } catch (err) {
+      throw new CliError("INVALID_VERIFIER_FILE", `Verifier 文件无法解析：${err.message}`, undefined, 2);
+    }
+    let merged;
+    try {
+      merged = applyVerifierToCritic(review, verifierInput);
+    } catch (err) {
+      if (err instanceof CliError) throw new CliError(err.code, err.message, err.details, 2);
+      throw err;
+    }
+    review = merged.review;
+    verification = merged.summary;
+    run.lastVerification = verification;
+    // commitChapter reads the critic JSON from disk; persist the merged verdict so a verifier
+    // override (e.g. all issues dismissed -> accepted) is what actually reaches commit gates.
+    const mergedCriticPath = path.join(novelDir, AUTORUN_DIR_REL, `merged-critic-ch${pad3(chapter)}.json`);
+    await atomicWrite(mergedCriticPath, `${JSON.stringify(review, null, 2)}\n`);
+    criticForCommit = mergedCriticPath;
+    await writeRun(novelDir, run);
+  }
   if (review.verdict === "replan") {
+    const replanSnapshot = await (async () => {
+      try {
+        const content = await readFile(path.resolve(String(opts.draft)), "utf8");
+        return await saveDraftSnapshot(novelDir, layout, { chapter, draft: content, reason: "critic-replan", failureCode: "CRITIC_REPLAN", source: "auto-volume-submit", metadata: { criticVerdict: review.verdict } });
+      } catch { return null; }
+    })();
     const message = `Critic 对第 ${chapter} 章判定 replan（需要重排章节目标或结构），自动运行阻断，等待作者处理。`;
     blockRun(run, "CRITIC_REPLAN", message, {
       chapter,
@@ -848,17 +902,23 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
     throw new CliError(
       "AUTO_VOLUME_BLOCKED",
       message,
-      { reason: "CRITIC_REPLAN", chapter, issues: run.lastIssues, runStatus: run.status },
+      { reason: "CRITIC_REPLAN", chapter, issues: run.lastIssues, runStatus: run.status, snapshot: replanSnapshot?.path ?? null },
       2,
     );
   }
 
   if (review.verdict !== "accepted") {
+    let rejectedSnapshot = null;
+    try {
+      const content = await readFile(path.resolve(String(opts.draft)), "utf8");
+      rejectedSnapshot = await saveDraftSnapshot(novelDir, layout, { chapter, draft: content, reason: `critic-rejected:${review.verdict}`, failureCode: "CRITIC_NOT_ACCEPTED", source: "auto-volume-submit", metadata: { criticVerdict: review.verdict, issueCount: Array.isArray(review.issues) ? review.issues.length : 0 } });
+    } catch { /* snapshot is auxiliary; never hide the real verdict error */ }
     const message = `Critic 对第 ${chapter} 章裁决为 "${review.verdict ?? "(缺失)"}"，仅 accepted 才可提交。`;
     const failure = {
       code: "CRITIC_NOT_ACCEPTED",
       message,
       issues: Array.isArray(review.issues) ? review.issues.slice(0, 20) : [],
+      ...(rejectedSnapshot ? { snapshot: rejectedSnapshot.path } : {}),
     };
     const bookkeeping = await recordRepairableFailure(novelDir, run, failure);
     throw new CliError(
@@ -871,6 +931,7 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
         exceeded: bookkeeping.exceeded,
         runStatus: run.status,
         lastIssues: run.lastIssues,
+        snapshot: rejectedSnapshot?.path ?? null,
       },
       2,
     );
@@ -882,7 +943,7 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
     result = await deps.commitChapter(novelDir, {
       chapter,
       text: path.resolve(String(opts.draft)),
-      critic: path.resolve(String(opts.critic)),
+      critic: criticForCommit,
       title: opts["short-title"],
       final: finalChapter ? true : undefined,
       "overlap-window": String(run.policy.overlapWindow ?? DEFAULT_OVERLAP_WINDOW),
@@ -890,6 +951,18 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
   } catch (err) {
     if (!(err instanceof CliError)) throw err;
     if (REPAIRABLE_COMMIT_CODES.has(err.code)) {
+      let rejectedSnapshot = null;
+      try {
+        const content = await readFile(path.resolve(String(opts.draft)), "utf8");
+        rejectedSnapshot = await saveDraftSnapshot(novelDir, layout, {
+          chapter,
+          draft: content,
+          reason: `commit-rejected:${err.code}`,
+          failureCode: err.code,
+          source: "auto-volume-submit",
+          metadata: { criticVerdict: review.verdict ?? null, warnings: err.details?.warnings ?? [], styleSummary: err.details?.styleSummary ?? null },
+        });
+      } catch { /* snapshot is auxiliary */ }
       const failure = {
         code: err.code,
         message: err.message,
@@ -897,6 +970,7 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
         issues: err.details?.issues ?? [],
         repairInstructions: err.details?.repairInstructions ?? [],
         repairSummary: err.details?.repairSummary ?? null,
+        ...(rejectedSnapshot ? { snapshot: rejectedSnapshot.path } : {}),
       };
       const bookkeeping = await recordRepairableFailure(novelDir, run, failure);
       throw new CliError(
@@ -912,14 +986,20 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
           pausedReason: run.pausedReason ?? null,
           lastIssues: run.lastIssues,
           lastRepairInstructions: run.lastRepairInstructions ?? [],
+          snapshot: rejectedSnapshot?.path ?? null,
         },
         2,
       );
     }
     // 非重写可修复类（状态漂移/计划未确认/文件已存在等）直接停机。
-    blockRun(run, err.code || "COMMIT_FAILED", `commit-chapter 失败且不可通过重写修复：${err.message}`, { chapter, issues: err.details?.warnings ?? [] });
+    let blockedSnapshot = null;
+    try {
+      const content = await readFile(path.resolve(String(opts.draft)), "utf8");
+      blockedSnapshot = await saveDraftSnapshot(novelDir, layout, { chapter, draft: content, reason: `commit-blocked:${err.code || "COMMIT_FAILED"}`, failureCode: err.code || "COMMIT_FAILED", source: "auto-volume-submit", metadata: { warnings: err.details?.warnings ?? [] } });
+    } catch { /* snapshot is auxiliary */ }
+    blockRun(run, err.code || "COMMIT_FAILED", `commit-chapter 失败且不可通过重写修复：${err.message}`, { chapter, issues: err.details?.warnings ?? [], ...(blockedSnapshot ? { snapshot: blockedSnapshot.path } : {}) });
     await writeRun(novelDir, run);
-    throw new CliError("AUTO_VOLUME_BLOCKED", `第 ${chapter} 章提交遇到不可重试错误（${err.code}）：${err.message}`, { reason: err.code, chapter, runStatus: run.status }, 2);
+    throw new CliError("AUTO_VOLUME_BLOCKED", `第 ${chapter} 章提交遇到不可重试错误（${err.code}）：${err.message}`, { reason: err.code, chapter, runStatus: run.status, snapshot: blockedSnapshot?.path ?? null }, 2);
   }
 
   // 内部正文已提交；生成番茄上传版与对照表。
@@ -960,6 +1040,7 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
     dialogueRatio: result.style?.dialogueRatio ?? 0,
     lengthStatus: result.style?.lengthStatus ?? null,
     repairs: repairsUsed,
+    ...(verification ? { verification } : {}),
     tensionDiagnostics: diags,
     chapterPath: result.chapterPath,
     uploadPath: `${volDirRel}/${fileName}`,
@@ -967,6 +1048,7 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
   });
   run.cursor = { chapter: chapter + 1, stage: "write", attempt: 0 };
   run.lastIssues = [];
+  run.lastRepairInstructions = [];
   run.lastFailure = null;
   run.lastAudit = summarizeAudit(audit);
   run.policy.finalVolume = Boolean(run.policy.finalVolume);
@@ -985,6 +1067,7 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
     title,
     titleChars: titleInfo.chars,
     repairs: repairsUsed,
+    verification: verification ?? null,
     committed: {
       chapterPath: result.chapterPath,
       nextChapter: result.nextChapter,

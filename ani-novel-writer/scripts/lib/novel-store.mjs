@@ -19,9 +19,10 @@ import { diagnoseTension } from "./tension.mjs";
 import { CHAPTER_LENGTH, DASH_LIMIT } from "./platform-rules.mjs";
 import { analyzeProseStyle } from "./prose-style.mjs";
 
-export const LEDGER_KEYS = new Set(["version", "decisions", "characters", "worldRules", "openThreads", "timeline", "continuity"]);
+export const LEDGER_KEYS = new Set(["version", "decisions", "characters", "worldRules", "openThreads", "worldFacts", "timeline", "continuity"]);
 export const THREAD_KINDS = new Set(["promise", "mystery", "conflict"]);
 export const THREAD_STATUSES = new Set(["open", "advanced", "resolved"]);
+export const WORLD_FACT_KINDS = new Set(["item", "location", "secret", "faction", "event", "物品", "地点", "秘密", "势力", "事件"]);
 export const MISSING_APPEARANCE = /^(?:暂无|未知|待补充|待确认|待作者确认|未设定)$/;
 export const KEBAB_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const SYNC_START = "<!-- ani-sync:start -->";
@@ -115,6 +116,7 @@ export function getLayout(name = "standard") {
       marketRadarDir: ".ani-novel/market-radar",
       marketReportsDir: "00_市场雷达",
       preferencesRel: ".ani-novel/author-preferences.yaml",
+      versionsRootRel: ".ani-novel/versions",
       ledgerMd: {
         characters: "03_台账/人物状态.md",
         timeline: "03_台账/时间线.md",
@@ -152,6 +154,7 @@ export function getLayout(name = "standard") {
     marketRadarDir: "workspace/market-radar",
     marketReportsDir: "workspace/market-radar",
     preferencesRel: "workspace/author-preferences.yaml",
+    versionsRootRel: "workspace/versions",
     ledgerMd: null,
     scanRoots: ["book", "volumes", "chapters", "workspace", "exports"],
     allowedRoots: new Set(["book", "volumes", "chapters", "workspace", "exports"]),
@@ -332,8 +335,11 @@ export function mergeLedger(ledger, chapter, delta) {
 
   for (const thread of delta.threads ?? []) {
     const current = next.openThreads.find((t) => t.id === thread.id);
+    const schedule = {};
+    if (Number.isInteger(thread.dueFrom)) schedule.dueFrom = thread.dueFrom;
+    if (Number.isInteger(thread.dueTo)) schedule.dueTo = thread.dueTo;
     if (current) {
-      Object.assign(current, { kind: thread.kind, text: thread.text, status: thread.status, lastAdvancedChapter: chapter });
+      Object.assign(current, { kind: thread.kind, text: thread.text, status: thread.status, lastAdvancedChapter: chapter, ...schedule });
     } else {
       next.openThreads.push({
         id: thread.id,
@@ -342,7 +348,28 @@ export function mergeLedger(ledger, chapter, delta) {
         status: thread.status,
         introducedChapter: chapter,
         lastAdvancedChapter: chapter,
+        ...schedule,
       });
+    }
+  }
+
+  if (Array.isArray(delta.worldFacts) && delta.worldFacts.length > 0) {
+    next.worldFacts ??= [];
+    for (const fact of delta.worldFacts) {
+      if (!fact || typeof fact !== "object") continue;
+      const kind = String(fact.kind ?? "").trim();
+      const subject = String(fact.subject ?? "").trim();
+      const change = String(fact.change ?? "").trim();
+      if (!WORLD_FACT_KINDS.has(kind) || !subject || !change) continue;
+      const normalized = {
+        chapter,
+        kind,
+        subject: subject.slice(0, 80),
+        change: change.slice(0, 200),
+      };
+      if (!next.worldFacts.some((x) => x.chapter === normalized.chapter && x.kind === normalized.kind && x.subject === normalized.subject && x.change === normalized.change)) {
+        next.worldFacts.push(normalized);
+      }
     }
   }
 
@@ -371,7 +398,7 @@ export function validateLedgerObject(ledger) {
   for (const key of Object.keys(ledger)) {
     if (!LEDGER_KEYS.has(key)) errors.push(`ledger.yaml 包含未定义顶层字段：${key}`);
   }
-  const arrayFields = ["decisions", "characters", "worldRules", "openThreads", "timeline", "continuity"];
+  const arrayFields = ["decisions", "characters", "worldRules", "openThreads", "worldFacts", "timeline", "continuity"];
   for (const f of arrayFields) {
     if (ledger[f] !== undefined && !Array.isArray(ledger[f])) errors.push(`ledger.yaml 的 ${f} 必须是数组`);
   }
@@ -400,6 +427,19 @@ export function validateLedgerObject(ledger) {
     if (!THREAD_STATUSES.has(t?.status)) errors.push(`openThreads[${i}].status 无效：${t?.status}`);
     if (!Number.isInteger(t?.introducedChapter) || t.introducedChapter < 0) errors.push(`openThreads[${i}].introducedChapter 必须是非负整数`);
     if (!Number.isInteger(t?.lastAdvancedChapter) || t.lastAdvancedChapter < 0) errors.push(`openThreads[${i}].lastAdvancedChapter 必须是非负整数`);
+    for (const f of ["dueFrom", "dueTo"]) {
+      if (t?.[f] !== undefined && (!Number.isInteger(t[f]) || t[f] < 1)) errors.push(`openThreads[${i}].${f} 必须是正整数`);
+    }
+    if (Number.isInteger(t?.dueFrom) && Number.isInteger(t?.dueTo) && t.dueFrom > t.dueTo) {
+      errors.push(`openThreads[${i}].dueFrom 不能大于 dueTo`);
+    }
+  }
+  for (const [i, wf] of (ledger.worldFacts ?? []).entries()) {
+    if (!wf || typeof wf !== "object") { errors.push(`worldFacts[${i}] 必须是对象`); continue; }
+    if (!WORLD_FACT_KINDS.has(String(wf.kind ?? ""))) errors.push(`worldFacts[${i}].kind 无效：${wf.kind}`);
+    if (typeof wf.subject !== "string" || !wf.subject.trim()) errors.push(`worldFacts[${i}].subject 必须是非空字符串`);
+    if (typeof wf.change !== "string" || !wf.change.trim()) errors.push(`worldFacts[${i}].change 必须是非空字符串`);
+    if (!Number.isInteger(wf.chapter) || wf.chapter < 1) errors.push(`worldFacts[${i}].chapter 必须是正整数`);
   }
   for (const [i, ev] of (ledger.timeline ?? []).entries()) {
     if (!Number.isInteger(ev?.chapter) || ev.chapter < 0) errors.push(`timeline[${i}].chapter 必须是非负整数`);
@@ -419,6 +459,7 @@ export async function listNovelDiskFiles(novelDir, layout) {
       const rel = `${relBase}/${entry.name}`.replaceAll("\\", "/");
       if (rel === layout.stateRel) continue;
       if (rel === ".ani-novel/autorun" || rel.startsWith(".ani-novel/autorun/")) continue;
+      if (rel === layout.versionsRootRel || rel.startsWith(`${layout.versionsRootRel}/`)) continue;
       if (rel === layout.marketRadarDir || rel === layout.marketReportsDir || rel === layout.preferencesRel) continue;
       if (entry.isDirectory()) await walk(rel);
       else if (entry.isFile() && /\.(?:md|ya?ml|txt|json)$/i.test(entry.name)) results.push(rel);
@@ -507,6 +548,22 @@ export async function setNovelPhase(novelDir, phase) {
   state.phase = phase;
   await saveState(novelDir, state, layout);
   return { ok: true, layout: layout.name, previousPhase, phase: state.phase };
+}
+
+export async function setStyleSample(novelDir, { text = undefined, clear = false } = {}) {
+  const { state, layout } = await loadState(novelDir);
+  if (clear) {
+    delete state.styleSample;
+    await saveState(novelDir, state, layout);
+    return { ok: true, cleared: true, styleSample: null, chars: 0, maxChars: 1600, statePath: layout.stateRel };
+  }
+  const clean = String(text ?? "").replace(/\r\n?/g, "\n").trim();
+  if (!clean) throw new CliError("STYLE_SAMPLE_EMPTY", "文风母本不能为空；如需移除请用 --clear。", undefined, 2);
+  const len = Array.from(clean).length;
+  if (len > 1600) throw new CliError("STYLE_SAMPLE_TOO_LONG", `文风母本 ${len} 字，超过上限 1600 字，请只保留最具代表性的片段。`, { chars: len, maxChars: 1600 }, 2);
+  state.styleSample = clean;
+  await saveState(novelDir, state, layout);
+  return { ok: true, cleared: false, styleSample: clean, chars: len, maxChars: 1600, statePath: layout.stateRel };
 }
 
 export async function recordPreference(novelDir, { kind, value, scope = "novel", excerpt = undefined }) {
@@ -822,10 +879,15 @@ export async function assembleChapterContext(novelDir, options = {}) {
     dropped.push({ section: "ledger.unresolvedThreads", total: rankedThreads.length, kept: unresolvedThreads.length, strategy: "urgency" });
   }
   const tailItems = (arr) => (Array.isArray(arr) ? arr.slice(-budgetCfg.ledgerTailItems) : arr);
+  const allWorldFacts = Array.isArray(parsedLedger.worldFacts)
+    ? parsedLedger.worldFacts.filter((wf) => Number(wf?.chapter) > 0 && Number(wf.chapter) < chapter)
+    : [];
+  const worldFacts = allWorldFacts.slice(-budgetCfg.ledgerTailItems);
   const ledger = {
     ...parsedLedger,
     openThreads: Array.isArray(parsedLedger.openThreads) ? parsedLedger.openThreads : [],
     unresolvedThreads,
+    ...(allWorldFacts.length || Array.isArray(parsedLedger.worldFacts) ? { worldFacts } : {}),
     ...(Array.isArray(parsedLedger.timeline) ? { timeline: tailItems(parsedLedger.timeline) } : {}),
     ...(Array.isArray(parsedLedger.continuity) ? { continuity: tailItems(parsedLedger.continuity) } : {}),
   };
@@ -834,6 +896,9 @@ export async function assembleChapterContext(novelDir, options = {}) {
   }
   if (Array.isArray(parsedLedger.continuity) && parsedLedger.continuity.length > budgetCfg.ledgerTailItems) {
     trimmed.push({ section: "ledger.continuity", originalItems: parsedLedger.continuity.length, keptItems: budgetCfg.ledgerTailItems, strategy: "tail" });
+  }
+  if (allWorldFacts.length > budgetCfg.ledgerTailItems) {
+    trimmed.push({ section: "ledger.worldFacts", originalItems: allWorldFacts.length, keptItems: budgetCfg.ledgerTailItems, strategy: "tail" });
   }
 
   // Layer 6: characters — always all if small; otherwise rank by chapter references + core tags.
@@ -933,6 +998,7 @@ export async function assembleChapterContext(novelDir, options = {}) {
 
   const prefResult = await listPreferences(novelDir, { limit: budgetCfg.maxPreferences });
   const recentPreferences = prefResult.signals;
+  const styleSample = typeof state.styleSample === "string" && state.styleSample.trim() ? state.styleSample.trim().slice(0, 1600) : null;
 
   const layers = {
     task: {
@@ -954,6 +1020,7 @@ export async function assembleChapterContext(novelDir, options = {}) {
     ledger,
     rollingMemory,
     previousChapter,
+    styleSample,
     activeAdaptations,
     recentPreferences,
   };
@@ -974,9 +1041,12 @@ export async function assembleChapterContext(novelDir, options = {}) {
       charactersTotal: charFiles.length,
       unresolvedThreadsTotal: allThreads.length,
       unresolvedThreadsSelected: unresolvedThreads.length,
+      worldFactsTotal: allWorldFacts.length,
+      worldFactsSelected: worldFacts.length,
       nextRoadmapChapters: roadmapItems.length,
       globalDesignChars: JSON.stringify(globalDesign).length,
       ledgerChars: JSON.stringify(ledger).length,
+      styleSampleChars: styleSample ? Array.from(styleSample).length : 0,
     },
   };
   return { ok: true, role, chapter, layers, skippedAdaptations, totalChars, budget };
