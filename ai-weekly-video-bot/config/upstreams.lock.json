@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "captured_at": "2026-12-24T16:34:56Z",
+  "note": "Pin downstream skills. Upstream updates must pass compatibility checks before lock-upstreams --accept.",
+  "skills": {
+    "anything2explainer": {
+      "source": "https://github.com/Vincentwei1021/anything2explainer",
+      "revision": "107d6dc8d94584129e8c3c6fb2ae57b88d959ae9",
+      "license": "LicenseRef-Proprietary-NonCommercial",
+      "license_class": "requires_authorization_for_tool_commercial_use",
+      "critical_files": {
+        "SKILL.md": "658d50e1cf00900e796de0577e564b3891baeb032bd15ba341abd35fb766e865",
+        "template/package.json": "c23d6faae6deff7a3062fef61e98d8eac318dd0e2d85c152b2c79fb7b744a985",
+        "template/src/Root.tsx": "85a52d1f3dec1d5276a54b5eeafc61548b806feb5a12cfc23e9dfec8fdd2970f",
+        "template/src/Main.tsx": "0c62f40cc7db4e6fb42643b2bbe25d408b90d9a03b02ca74b7aff48a64d7bd5b",
+        "template/src/config.ts": "a7a9074b20efdb891118b95e10af9c997e7532103479c8268612fd6a7ac39c0d",
+        "template/src/index.ts": "663af610b2e2f704539584cfa0532873df11b760afdf0ed4f5b2d6b0e0aa92ac"
+      }
+    },
+    "video-shotcraft": {
+      "source": "https://github.com/Vincentwei1021/video-shotcraft",
+      "revision": "ab34074c46f78e9bce3ea8455203d5c684f136eb",
+      "license": "Apache-2.0",
+      "license_class": "commercial_use_allowed",
+      "critical_files": {
+        "SKILL.md": "70d50b337947988b056b0618ccbbb64014ed060264f697f86859e994f1ae2bb9",
+        "package.json": "aa4cf01fa77fd4c325c1c5978d3d7282df9c6a82a1bc404b32aa304ee222f223",
+        "workbench/scripts/open.mjs": "ea275c9f50875392d4c53593d3d9c88cc988d5948810309154aeb583e209b96e",
+        "demos/_fixtures/Polish.tsx": "85d26e13593f38b403bb66945c05dbc2631c23437ac5b0242f9d96b53cc54e54",
+        "demos/_fixtures/Look.tsx": "d3dba47b91841648a9ee7d827f86fbb1224f11acce2036fa5b2270fbe4e19bf6",
+        "demos/_fixtures/Fixtures.tsx": "bd45fa10c22d6c4645e74fe5e106f2a91841716962b9be198c545e9ab34cd987",
+        "demos/_fixtures/Motion.tsx": "81daa150aded61c21f4e8fe4b80a7efb87f9a767d28b69b274bc50705f07485e",
+        "demos/_fixtures/PageCam2D.tsx": "97e687ac30adc8e96bd1f71107de9d0e417cc35f405b72c7c6db98a8687cf154",
+        "assets/lib/DigitRoll.tsx": "9b4e3b269a9d053ed22469b5f49c09f30aae0d18a2df46e1d4449b38b86f50bf",
+        "assets/lib/ClipCard.tsx": "709c0d15faf96662998d8677ed833f4ecf19dfda8313fd0efbdf19cb2b39fe2b"
+      }
+    },
+    "video-talkcraft": {
+      "source": "https://github.com/Vincentwei1021/video-talkcraft",
+      "revision": "0ff1699cdf63a4936cc816192771ba11c37a1c61",
+      "license": "LicenseRef-Proprietary-NonCommercial",
+      "license_class": "requires_authorization_for_tool_commercial_use",
+      "critical_files": {
+        "SKILL.md": "eaf9c4d879f7f10f28f65409d0cd02f9750c2807b8fd9b490bdea08321a9451f",
+        "package.json": "b3460ad7abafa0e8a3ed3a0b297c393b833c0c390517c1896cfc876654c31f0e",
+        "scripts/card_lint.py": "618b17e3d4dbc645c58b8894a11ba25c7271755390a4ca0e22e5ec239dc90667",
+        "scripts/motion_check.py": "ed1802f301146f7d52e3ba6edfe778a95d2fe76fb43cf460e42497e3b2904302",
+        "scripts/beat_lint.py": "66e13b84a713d9e146fde1e3e2c069c4558650513e75ee1014b4ffed9a5e460b",
+        "scripts/sfx_check.py": "6b6e539010a4f78eed6b500983fc17132d70980befa34a724646c4223aa041d0",
+        "scripts/render_shots.mjs": "ebaa967f197c8dfa820942bde6ed0327f0fc5999588ae5b1eeb040c60330581a",
+        "scripts/tts_fishaudio.py": "bf6ec2649c369ed82e64942c29635d3f43076b6f28262dfe71183629f512496b",
+        "scripts/card_match.py": "df31f57d82945e4e800ad25c2fffe533c925b97bb65cdca15097a5546dca4849",
+        "scripts/pipeline_state.mjs": "f8ea9ee57d8d5abd2446c5a3ef82a59c6bfa9435d9726caff0d63be7caab3fce"
+      }
+    }
+  }
+}

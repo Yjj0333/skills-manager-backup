@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pre-render cinematic craft & performance gate for ai-weekly-video-bot (v3).
+"""Pre-render cinematic craft, card fidelity/usage & performance gate (v4).
 
 Checks:
   1. GPU Texture Limit (`<= 4096px`): scans all PNG/JPEG/WEBP images under `<remotion-dir>/public/`
@@ -11,16 +11,30 @@ Checks:
      Hand-written bare `<div>` scenes with zero real components -> FAIL (`BARE_DIV_SCENE`).
   3. Shotcraft Engine Presence: ensures the project as a whole actually integrates Shotcraft
      camera/polish/look/demo primitives (unless `--allow-legacy-cards-only` is explicitly passed).
-  4. Mode-specific checks: in `--mode github`, verifies `src/workbench.ts` exists for `5198` workbench.
+  4. Project-owned Card Gate: when `src/cards/*.tsx` exists, each card must match a pinned
+     `video-talkcraft/template/cards/<slug>.tsx` (normalized similarity >= 0.55) AND be imported
+     and referenced by a non-card source file. This deliberately does not depend on the upstream
+     card_lint.py, which can be replaced by skills-manager updates.
+  5. Mode-specific checks: in `--mode github`, verifies `src/workbench.ts` exists for the workbench.
+  6. Optional JSON report via `--report` for the orchestrator.
 """
 from __future__ import annotations
 
 import argparse
+import difflib
+import json
 import re
 import struct
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
+_SKILL_ROOT = Path(__file__).resolve().parent.parent
+if str(_SKILL_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SKILL_ROOT))
+from runtime.upstreams import find_skill_dir  # noqa: E402
+
+CARD_SIMILARITY_THRESHOLD = 0.55
 SHOTCRAFT_IDENTIFIERS = {
     "PageCam",
     "PageCam2D",
@@ -143,13 +157,124 @@ def analyze_scene_file(path: Path) -> dict[str, list[str]]:
     }
 
 
+def _normalize_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _non_card_sources(src_dir: Path) -> list[tuple[Path, str]]:
+    cards_dir = (src_dir / "cards").resolve()
+    sources: list[tuple[Path, str]] = []
+    for ext in ("*.tsx", "*.ts"):
+        for path in sorted(src_dir.rglob(ext)):
+            resolved = path.resolve()
+            if cards_dir in resolved.parents or "node_modules" in resolved.parts:
+                continue
+            try:
+                raw = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            sources.append((path, strip_comments(raw)))
+    return sources
+
+
+def _find_card_usages(slug: str, sources: list[tuple[Path, str]]) -> list[str]:
+    """Return non-card source files that import a card and use an imported binding."""
+    escaped = re.escape(slug)
+    import_re = re.compile(
+        rf"import\s+(?!type\b)([^;'\"]+?)\s+from\s+['\"][^'\"]*cards/{escaped}(?:\.tsx)?['\"]"
+    )
+    side_effect_re = re.compile(rf"import\s+['\"][^'\"]*cards/{escaped}(?:\.tsx)?['\"]")
+    used_in: list[str] = []
+    for path, content in sources:
+        bindings: list[str] = []
+        for match in import_re.finditer(content):
+            clause = match.group(1).strip()
+            cleaned = re.sub(r"\btype\s+\w+(?:\s+as\s+\w+)?", "", clause)
+            cleaned = re.sub(r"\w+\s+as\s+(\w+)", r"\1", cleaned)
+            for ident in re.findall(r"[A-Za-z_$][\w$]*", cleaned):
+                if ident not in ("as", "type") and ident not in bindings:
+                    bindings.append(ident)
+        if bindings:
+            body = import_re.sub("", content)
+            if any(re.search(rf"(?<![\w$.]){re.escape(b)}(?![\w$])", body) for b in bindings):
+                used_in.append(path.name)
+                continue
+        # Side-effect-only imports do not mount a card; dynamic import references are detected
+        # when the file also contains a callable import expression for that card.
+        if side_effect_re.search(content) and re.search(r"import\s*\(", content):
+            used_in.append(path.name)
+    return used_in
+
+
+def audit_cards(src_dir: Path, talkcraft_root: Path | None) -> dict[str, object]:
+    """Evaluate project-owned cards against pinned upstream templates and scene usage."""
+    cards_dir = src_dir / "cards"
+    result: dict[str, object] = {
+        "present": cards_dir.is_dir(),
+        "talkcraft_root": str(talkcraft_root) if talkcraft_root else None,
+        "checked": [],
+        "fails": [],
+        "warns": [],
+    }
+    if not cards_dir.is_dir():
+        return result
+    card_files = sorted(p for p in cards_dir.glob("*.tsx") if p.is_file())
+    if not card_files:
+        result["fails"].append("EMPTY_CARDS_DIR: src/cards exists but contains no .tsx cards")
+        return result
+    if talkcraft_root is None or not (talkcraft_root / "template" / "cards").is_dir():
+        result["fails"].append(
+            "TALKCRAFT_TEMPLATE_ROOT_MISSING: cannot verify card fidelity without video-talkcraft/template/cards"
+        )
+        return result
+    sources = _non_card_sources(src_dir)
+    templates_dir = talkcraft_root / "template" / "cards"
+    for card in card_files:
+        slug = card.stem
+        template = templates_dir / f"{slug}.tsx"
+        entry: dict[str, object] = {"slug": slug, "file": card.name, "template": str(template), "similarity": None, "usages": []}
+        if not template.is_file():
+            result["fails"].append(
+                f"CARD_TEMPLATE_MISSING: {card.name} has no template {slug}.tsx in pinned video-talkcraft/template/cards"
+            )
+            result["checked"].append(entry)
+            continue
+        try:
+            ratio = difflib.SequenceMatcher(
+                None,
+                _normalize_ws(template.read_text(encoding="utf-8", errors="replace")),
+                _normalize_ws(card.read_text(encoding="utf-8", errors="replace")),
+            ).ratio()
+        except OSError as exc:
+            result["fails"].append(f"CARD_READ_FAILED: {card.name}: {exc}")
+            result["checked"].append(entry)
+            continue
+        entry["similarity"] = round(ratio, 4)
+        usages = _find_card_usages(slug, sources)
+        entry["usages"] = usages
+        result["checked"].append(entry)
+        if ratio < CARD_SIMILARITY_THRESHOLD:
+            result["fails"].append(
+                f"CARD_FIDELITY_FAIL: {card.name} similarity {ratio:.2f} < {CARD_SIMILARITY_THRESHOLD:.2f}"
+            )
+        if not usages:
+            result["fails"].append(
+                f"UNUSED_CARD: {card.name} (similarity {ratio:.2f}) is not imported and rendered by any scene/entry file"
+            )
+    return result
+
+
 def main() -> int:
     configure_stdio()
-    parser = argparse.ArgumentParser(description="Verify <=4096px textures and real Shotcraft/Card usage across scenes.")
+    parser = argparse.ArgumentParser(
+        description="Verify <=4096px textures, real Shotcraft usage, and project-owned card fidelity/mount gates."
+    )
     parser.add_argument("--remotion-dir", type=Path, required=True, help="Path to Remotion directory (containing src/ & public/)")
     parser.add_argument("--mode", choices=["weekly", "github"], default="weekly")
     parser.add_argument("--max-texture-px", type=int, default=4096)
     parser.add_argument("--allow-no-workbench", action="store_true", help="Do not fail if src/workbench.ts is not written yet")
+    parser.add_argument("--talkcraft-root", type=Path, default=None, help="Pinned video-talkcraft root for card templates")
+    parser.add_argument("--report", type=Path, default=None, help="Write a JSON gate report")
     args = parser.parse_args()
 
     rem_dir = args.remotion_dir
@@ -222,12 +347,46 @@ def main() -> int:
     else:
         warns.append("remotion.config.ts missing (run scaffold_shotcraft_kit.py)")
 
-    print(f"\n=== verify_scene_craft summary (images={img_count}, scenes={len(scene_files)}, shotcraft_scenes={total_shotcraft_scenes}) ===")
+    # 5. Project-owned card gate (does not call upstream card_lint.py)
+    talkcraft_root = args.talkcraft_root or find_skill_dir("video-talkcraft")
+    card_result = audit_cards(src_dir, talkcraft_root)
+    for fail in card_result["fails"]:
+        fails.append(str(fail))
+    for entry in card_result["checked"]:
+        if entry["usages"]:
+            print(
+                f"[CARD] OK   {entry['file']}: similarity={entry['similarity']} usages={', '.join(entry['usages'])}"
+            )
+    if card_result["present"] and not card_result["fails"]:
+        print(f"[CARD] checked {len(card_result['checked'])} card(s) against {card_result['talkcraft_root']}")
+    elif not card_result["present"]:
+        print("[CARD] src/cards not present; card gate not applicable (Shotcraft/demos gate still enforced)")
+
+    print(
+        f"\n=== verify_scene_craft summary (images={img_count}, scenes={len(scene_files)}, "
+        f"shotcraft_scenes={total_shotcraft_scenes}, cards={len(card_result['checked'])}) ==="
+    )
     for w in warns:
         print(f"  WARN: {w}")
     for f in fails:
         print(f"  FAIL: {f}")
     print(f"Status: {'FAIL' if fails else 'PASS'} ({len(fails)} fail, {len(warns)} warn)")
+    if args.report:
+        payload = {
+            "schema_version": 1,
+            "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "mode": args.mode,
+            "remotion_dir": str(rem_dir.resolve()),
+            "images": img_count,
+            "scenes": len(scene_files),
+            "shotcraft_scenes": total_shotcraft_scenes,
+            "cards": card_result,
+            "fails": fails,
+            "warns": warns,
+            "status": "fail" if fails else "pass",
+        }
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return 1 if fails else 0
 
 

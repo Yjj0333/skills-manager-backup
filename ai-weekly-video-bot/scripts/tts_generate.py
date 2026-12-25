@@ -32,6 +32,11 @@ import unicodedata
 import wave
 from pathlib import Path
 
+_SKILL_ROOT = Path(__file__).resolve().parent.parent
+if str(_SKILL_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SKILL_ROOT))
+from runtime.upstreams import find_skill_dir  # noqa: E402
+
 DEFAULT_VOICE = "zh-CN-YunxiNeural"
 DEFAULT_RATE = "+0%"
 DEFAULT_SAMPLE_RATE = 24000
@@ -151,15 +156,9 @@ def load_merged_env() -> tuple[dict[str, str], Path | None]:
 
 
 def find_video_talkcraft_dir() -> Path | None:
-    home = Path.home()
-    for candidate in (
-        home / ".gemini" / "config" / "skills" / "video-talkcraft",
-        home / ".skills-manager" / "skills" / "video-talkcraft",
-        home / ".claude" / "skills" / "video-talkcraft",
-        home / ".codex" / "skills" / "video-talkcraft",
-    ):
-        if (candidate / "scripts" / "tts_fishaudio.py").is_file():
-            return candidate
+    candidate = find_skill_dir("video-talkcraft")
+    if candidate and (candidate / "scripts" / "tts_fishaudio.py").is_file():
+        return candidate
     return None
 
 

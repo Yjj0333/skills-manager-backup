@@ -1,0 +1,24 @@
+schema_version = 1
+
+[aliases]
+"humanizer-zh" = ["humanizer-zh-2", "humanizer-zh-3"]
+
+[modes.weekly]
+required_skills = ["ai-news-skill", "video-talkcraft", "video-shotcraft", "humanizer-zh"]
+required_python = ["edge_tts", "trafilatura", "numpy", "requests", "playwright"]
+required_tools = ["python", "node", "ffmpeg", "ffprobe", "edge-tts"]
+
+[modes.github]
+required_skills = ["video-shotcraft", "humanizer-zh"]
+required_python = ["numpy", "playwright", "trafilatura"]
+required_tools = ["python", "node", "ffmpeg", "ffprobe"]
+
+[modes.deep]
+required_skills = ["ai-news-skill", "anything2explainer", "humanizer-zh"]
+required_python = ["edge_tts", "trafilatura", "requests"]
+required_tools = ["python", "node", "ffmpeg", "ffprobe", "edge-tts"]
+
+[modes.publish]
+required_skills = []
+required_python = []
+required_tools = ["python", "ffmpeg", "ffprobe"]

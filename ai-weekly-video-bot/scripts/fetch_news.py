@@ -28,6 +28,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+_SKILL_ROOT = Path(__file__).resolve().parent.parent
+if str(_SKILL_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SKILL_ROOT))
+from runtime.upstreams import find_skill_dir  # noqa: E402
+
 DEFAULT_HISTORY = Path("output/state/history.json")
 USER_AGENT = "ai-weekly-video-bot/3.0 (+https://github.com/local)"
 
@@ -56,13 +61,8 @@ def normalize_url(url: str) -> str:
 
 
 def find_ai_news_script() -> Path | None:
-    home = Path.home()
-    for base in (
-        home / ".gemini" / "config" / "skills" / "ai-news-skill",
-        home / ".skills-manager" / "skills" / "ai-news-skill",
-        home / ".claude" / "skills" / "ai-news-skill",
-        home / ".codex" / "skills" / "ai-news-skill",
-    ):
+    base = find_skill_dir("ai-news-skill")
+    if base:
         script = base / "scripts" / "pulse_fetcher.py"
         if script.is_file():
             return script

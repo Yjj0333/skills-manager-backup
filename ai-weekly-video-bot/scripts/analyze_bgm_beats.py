@@ -20,6 +20,11 @@ from pathlib import Path
 
 import numpy as np
 
+_SKILL_ROOT = Path(__file__).resolve().parent.parent
+if str(_SKILL_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SKILL_ROOT))
+from runtime.upstreams import find_skill_dir  # noqa: E402
+
 PRESET_MAP = {
     "tech-house": "bgm-tech-house.mp3",
     "house-vibez": "house-vibez.mp3",
@@ -39,11 +44,8 @@ def configure_stdio() -> None:
 
 
 def find_shotcraft_bgm_dir() -> Path | None:
-    home = Path.home()
-    for base in (
-        home / ".gemini" / "config" / "skills" / "video-shotcraft",
-        home / ".skills-manager" / "skills" / "video-shotcraft",
-    ):
+    base = find_skill_dir("video-shotcraft")
+    if base:
         d = base / "assets" / "audio" / "bgm"
         if d.is_dir():
             return d

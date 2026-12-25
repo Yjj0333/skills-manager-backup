@@ -25,6 +25,11 @@ import shutil
 import sys
 from pathlib import Path
 
+_SKILL_ROOT = Path(__file__).resolve().parent.parent
+if str(_SKILL_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SKILL_ROOT))
+from runtime.upstreams import find_skill_dir  # noqa: E402
+
 ENHANCED_PAGECAM_TSX = """// Enhanced from video-shotcraft/assets/lib/PageCam.tsx (adds optional pageW & bg while keeping 1:1 math)
 import React from 'react';
 import { AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame, Easing } from 'remotion';
@@ -218,14 +223,7 @@ def configure_stdio() -> None:
 
 
 def find_shotcraft_root() -> Path | None:
-    home = Path.home()
-    for base in (
-        home / ".gemini" / "config" / "skills" / "video-shotcraft",
-        home / ".skills-manager" / "skills" / "video-shotcraft",
-    ):
-        if (base / "SKILL.md").is_file():
-            return base
-    return None
+    return find_skill_dir("video-shotcraft")
 
 
 def rewrite_demo_imports(code: str) -> str:

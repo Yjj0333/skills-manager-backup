@@ -11,7 +11,7 @@
    - 全片全屏单主角镜头（全幅 2.5D `PageCam` / 单主角聚焦 `<Stage>` / 3D 终端 / 全屏动态图表）占比必须 **≥ 65%**；连续两镜严禁复用同一构图。
 2. **禁止「假用卡」（复制模板卡进 `src/cards/` 却在场景里手搓裸 `div`）**：
    - 开工第一步必跑 `scaffold_shotcraft_kit.py --remotion-dir <remotion目录> --copy-demos <逗号分隔的真实demo路径>`，将 `PageCam`、`Polish`、`Look`、`DigitRoll`、`ClipCard` 以及本片选定的真实 `demos/*.tsx` 注入工程；
-   - 升级后的 `card_lint.py` 与 `verify_scene_craft.py` 会静态扫描每个场景文件：未被真实 `import` 并挂载渲染的卡片直接 `FAIL: UNUSED_CARD`，零真组件的裸 `div` 场景直接 `FAIL: BARE_DIV_SCENE`。
+   - 项目自有的 `scripts/verify_scene_craft.py` 同时做卡片保真/真实挂载与场景组件扫描：复制进 `src/cards/` 却未被真实 `import` 并挂载渲染的卡片直接 `FAIL: UNUSED_CARD`，与 `video-talkcraft/template/cards` 相似度不足 0.55 直接 `FAIL: CARD_FIDELITY_FAIL`，零真组件的裸 `div` 场景直接 `FAIL: BARE_DIV_SCENE`。**不要依赖 `.gemini` 下会被 skills-manager 更新的 `card_lint.py` 作为唯一 Usage Gate。**
 3. **纹理宽高严格 `≤ 4096px`**：
    - 一律使用 v3 `capture_webpage.py`（默认 `1920×1080` @ 2× = `3840px` 宽，自动按兴趣点切出 `slices/*.png` `3840 × ≤3840 px` + `cutouts/*.png` 元素抠图）；严禁把超过 `4096px` 的整页长图放进 `public/`。
 

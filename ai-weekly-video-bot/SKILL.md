@@ -1,164 +1,106 @@
 ---
 name: ai-weekly-video-bot
 description: >-
-  编排式无真人（Faceless）AI 视频自动化流水线（v3 Shotcraft 电影感提速版），支持三大可切换内容模式：
-  ① AI 科技周报盘点（--mode weekly，1A 融合模式：多源热点去重 + trafilatura 原文核实 + humanizer-zh
-  去 AI 味 3 分钟中文口播 + 零 ASR 字级时间戳 + video-shotcraft PageCam 2.5D 斜机位/景深/DOM 抠图破框内核
-  + BGM 自动人声闪避）；② 每周 GitHub 高星开源项目介绍（--mode github，1B 纯正 video-shotcraft 宣传片模式：
-  7 天飙星开源仓库与 README 命令提纯 + BGM 鼓点网格 beatF(n) 卡拍 + 60–90 秒 6 镜产品级大片 + 双版交付与
-  5198 工作台）；③ 单事件深度原理科普（--mode deep，anything2explainer 3–5 分钟黑底 MG 科普片）。
-  内置 RTX 4060 ANGLE GPU + JPEG-92 + 4 并发极速导出、<=4096px 自动网页切片与反假用卡源码强检门禁，
-  支持手动交互（默认）、半自动预备（--stage prep）与全自动无人值守（--auto）。
+  编排式无真人（Faceless）AI 视频自动化流水线（v4 状态机编排版）。支持三大模式：
+  ① AI 科技周报盘点（--mode weekly：多源抓取与原文核实 + humanizer 去 AI 味口播 +
+  video-talkcraft/Shotcraft 电影感镜头 + BGM 自动闪避）；② GitHub 高星开源项目强鼓点宣传片
+  （--mode github：仓库情报与 README 提纯 + 节拍网格 + 6 镜大片）；③ 单事件深度原理科普
+  （--mode deep：anything2explainer 黑底 MG）。通过 video_bot.py 运行清单实现断点续跑、
+  上游锁定、项目自有卡片门禁，并在交付后生成可供 social-video-publisher 发布的 bundle。
   Triggers: AI周报, AI科技周报, 本周AI热点视频, 做AI周报, GitHub高星开源, 每周GitHub开源项目,
   开源项目介绍视频, GitHub宣传片, 做深度科普, AI深度科普, ai-weekly-video-bot, --mode weekly,
   --mode github, --mode deep, --auto, --stage prep.
 ---
 
-# ai-weekly-video-bot — 无真人 AI 视频多模式电影感编排 Skill（v3）
+# ai-weekly-video-bot — 可恢复的 AI 视频编排（v4）
 
-本 Skill 串联本机已安装的 `ai-news-skill`、`humanizer-zh`、`video-shotcraft`、`video-talkcraft` 与 `anything2explainer`，内置 8 支自动化工程脚本，彻底解决“导出缓慢”与“假用卡 PPT 感”问题，并支持按需自由选择三大内容分支。
+**入口是 `scripts/video_bot.py`，不是靠记忆手动串联脚本。** Agent 负责创作步骤（选题、写稿、镜头/项目实现、平台文案），运行时负责命令步骤、产物校验、状态、锁、失效传播和发布交接；渲染能力仍来自下游 Skills。
 
----
+## 0. 开工顺序
 
-## 0. 前置体检、路径定位与性能红线
+1. **确定模式与开关**：
+   - 用户已指明 `weekly / github / deep` 或给出对应意图，直接路由。
+   - 只说了“做期 AI 视频”且未传 `--auto`：先给出三选一（AI 周报 / GitHub 高星开源大片 / 单事件深度科普），不要替用户默认。
+   - 用户还要发抖音、YouTube、小红书等平台时，记录平台，在 `init` 时传 `--targets douyin_main,youtube_main,xiaohongshu_main`。
+2. **体检（不启动浏览器）**：
+   ```powershell
+   $bot = "<ai-weekly-video-bot根>\scripts\video_bot.py"
+   python "<ai-weekly-video-bot根>\scripts\preflight_env.py" --for "mode=weekly,publish=douyin,youtube,xiaohongshu"
+   ```
+   把 `Status` 变 READY 再继续；缺依赖按 `setup_hints` 修，不跳过。需要在线账号检查时用 `social-video-publisher/scripts/publisher.py doctor --online`。
+3. **上游锁定**：`config/upstreams.lock.json` 固定 `anything2explainer`、`video-shotcraft`、`video-talkcraft` 的关键文件哈希。预检报 `UPSTREAM_DRIFT` 时先读差异、验证兼容性，再运行：
+   ```powershell
+   python $bot lock-upstreams --accept --skill <name>
+   ```
+   禁止用上游或 `.gemini` 目录的整目录复制覆盖工作区；工作区里的生成物/导出视频不是上游代码。
+4. **创建运行**：
+   ```powershell
+   python $bot init --mode weekly --run-id 2026-12-25-weekly --targets douyin_main,youtube_main,xiaohongshu_main
+   ```
+   省略 `--run-id` 时自动使用 `YYYY-MM-DD-<mode>`（重名追加序号）。运行目录在 `output/<run-id>/`。
 
-每次开工前先跑 3 秒环境体检：
+## 1. Agent 执行环
 
 ```powershell
-python "<ai-weekly-video-bot根>\scripts\preflight_env.py"
+python $bot next --run "<run-id或run目录>" --json          # 下一步：阶段、类型、说明文档、必须产物
+python $bot status --run "<run>"                          # 人读状态
+python $bot run --run "<run>" [--until <stage>] [--auto] # 执行可自动的命令阶段
+python $bot complete --run "<run>" --stage <id> [--artifact <path>...] [--note "..."]
+python $bot rerun --run "<run>" --stage <id> --force     # 重置并让下游失效
 ```
 
-- **下游 Skill 根目录解析顺序**：`$HOME\.gemini\config\skills\<name>` → `$HOME\.skills-manager\skills\<name>` → 工作区 `.agents\skills\<name>`。
-- **Windows Shell 避坑硬规**：调用下游 `.sh` 脚本必须显式使用 `preflight_env.py` 检出的 Git Bash（如 `E:\Development\Git\bin\bash.exe`），勿调默认 WSL `system32\bash.exe`；目录链接优先用 Windows `Junction`。
-- **三大性能与质感铁律（详读 [references/shotcraft-fusion-guide.md](./references/shotcraft-fusion-guide.md)）**：
-  1. **纹理严格 `≤ 4096px`**：所有网页采集必走 v3 `scripts/capture_webpage.py`（默认 `1920×1080` @ 2× = `3840px` 宽，自动切出 `3840×≤3840` 切片与 `cutouts/` 元素抠图）。
-  2. **零假用卡、零双栏 PPT**：开工必跑 `scripts/scaffold_shotcraft_kit.py` 注入 `src/shotcraft/`（`PageCam`、`Polish`、`Look`、`DigitRoll`、`ClipCard`）及真实 `demos/*.tsx`；渲染前必过 `card_lint.py`（含真实 `import` 校验）与 `scripts/verify_scene_craft.py`。
-  3. **GPU 极速渲染**：工程与工作台一律开启 `ANGLE`（RTX 4060 硬件加速）+ `JPEG-92` + `4` 并发。
+- **`agent` 阶段**：读 `next` 返回的 `instructions_path` 指向的说明，产出 `outputs` 列出的文件，再 `complete`。CLI 会验非空/格式/必要路径；空文件、占位文件和无证据产物会被拒收。
+- **`human` 阶段**：`script_review`、`prep_review` 在手动模式停下等确认；`publish_review` **任何模式都必须用户明确确认**。确认后用 `complete --stage <id>` 记账。
+- **`command` 阶段**：由 `run` 执行内置处理器（抓取、配音、节拍、门禁、混音、打包）。失败会把阶段置 `failed` 并写日志；修复后重跑或 `rerun`。
+- **`--auto`**：连续执行命令阶段、自动通过允许自动通过的渲染检查点；遇到 `agent` 阶段仍返回待办，遇到 `publish_review` 永远停下。它不等于“自动发布”。
+- 运行断掉后重新 `status`/`next`/`run` 即可续跑；已成功且输入未变的阶段不会重做，上游产物或核心输入变化会级联标 `stale`。
+- 旧版本手动生成的运行目录：`python $bot adopt "<旧目录>" --mode weekly`。它只在目录中新增 `run.json`/`events.jsonl`，不改视频、报告和下游生成物；`gates`、`package` 等未观察到的阶段保持待执行。
 
----
+## 2. 模式模板
 
-## 1. 模式路由（按需三选一）与运行开关
+| 模式 | 阶段链 | 说明 |
+| --- | --- | --- |
+| `weekly`（1A） | intake → story → script → script_review → voice → assets → prep_review → build → gates → render → mix → package → [publish_copy → publish_review] | 3–4 条资讯、750–850 字中文口播、字级时间戳、2.5D 网页深读、BGM 闪避；`mix` 产出 `weekly_ai.mp4` 与无 BGM 版 |
+| `github`（1B） | intake → select → beats → assets → build → gates → render → package → [publish_copy → publish_review] | 60–90 秒强鼓点 6 镜；`beats` 生成 `beatsGrid.ts/beat_grid.json`；`render` 同时交 `github_spotlight.mp4` 与 `_nobgm.mp4` |
+| `deep` | intake → topic → build → render → qc → package → [publish_copy → publish_review] | `anything2explainer` 黑底 MG；交付 `deep_explainer.mp4`，自带 `qa/deep_review.md` |
 
-### 第一步：确定内容模式
-- 若用户指令已明确模式（或传入 `--mode weekly | github | deep`），直接进入对应章节：
-  - 提到「周报」「本周 AI 新闻盘点」或 `--mode weekly` → **模式一（第 2 节：1A 融合电影感周报）**
-  - 提到「GitHub 高星」「开源项目介绍」「给 `owner/repo` 做视频」或 `--mode github` → **模式二（第 3 节：1B 纯 `video-shotcraft` 强鼓点开源大片）**
-  - 提到「做深度科普」「讲透原理/论文」或 `--mode deep` → **模式三（第 4 节：`anything2explainer` 黑底 MG 科普）**
-- **若用户仅说“帮我做期 AI 视频”而未指明模式**（且非 `--auto`）：**必须先向用户提供以下三选一**，由用户拍板后再开工（`--auto` 未指明时默认走 `--mode weekly`）：
-  1. **AI 科技周报盘点（1A）**：3–4 条重磅资讯 + 3 分钟口播 + Shotcraft 2.5D 网页深读与 BGM 闪避
-  2. **每周 GitHub 高星开源项目介绍（1B）**：60–90 秒纯 Shotcraft 强鼓点卡拍产品宣传片（单仓深度秀或 Top 3 巡礼）
-  3. **单事件深度原理科普（MG）**：3–5 分钟黑底点阵波代码动画讲透 1 个硬核技术
+每一步的产出契约、镜头配方和 Agent 指令在：
 
-### 第二步：确定运行开关
-| 开关 | 行为约定 |
-| :--- | :--- |
-| **手动交互（默认）** | 选题/文案（或 1B 分镜简报）生成后暂停等用户确认；交付后自动启动对应多轨工作台（1A 为 `5199`，1B 为 `5198`） |
-| **`--stage prep`（半自动预备）** | 自动完成「抓情报去重 → 原文/README 提纯 → 写稿或分镜简报 → 配音/鼓点网格分析 → `3840px` 网页切片与 DOM 抠图」，写入 `prep_summary.md` 后暂停，审阅通过后再渲染 |
-| **`--auto`（全自动无人值守）** | 跳过全部人工确认点与工作台弹窗，默认参数跑完渲染、门禁与质检，输出成片、`run_summary.md` 并调用 `fetch_news.py --mark-used` 记入去重历史 |
+- [references/stages/weekly.md](./references/stages/weekly.md)
+- [references/stages/github.md](./references/stages/github.md)
+- [references/stages/deep.md](./references/stages/deep.md)
+- [references/stages/publish.md](./references/stages/publish.md)
+- [references/shotcraft-fusion-guide.md](./references/shotcraft-fusion-guide.md)（电影感/卡片规范）
 
----
+### `--stage prep` 兼容
 
-## 2. 模式一：AI 科技周报盘点（`--mode weekly` · 1A 融合电影感口播）
+需要半自动预备时，按 Agent 环推进并在对应检查点用 `--auto --until prep_review`：
+`intake` 命令 → Agent 完成 `story/script` → `run --auto --until script_review` 自动过稿确认并停在配音前；继续 `voice` 命令、Agent 的 `assets`，再 `run --auto --until prep_review` 即得到「抓取→核实→写稿→配音/节拍→网页切片/抠图」的预备状态并交给用户审阅，不进入 `build`。
 
-1. **多源抓取与 21 天去重**：
-   ```powershell
-   $date = Get-Date -Format "yyyy-MM-dd"
-   python "<ai-weekly-video-bot根>\scripts\fetch_news.py" --mode weekly --hours 168 --out "output\$date\raw_pulse.json"
-   ```
-2. **精选 3–4 条 + `trafilatura` 英文正文提纯核实**：
-   - 运行 `fetch_news.py --extract-url "<URL>" --extract-out "output\$date\extracted_N.md"` 核实时间与数字，写入 `output/$date/sources.md`（严禁编造）。
-3. **意译口语化 + `humanizer-zh` 去 AI 味写稿**：
-   - 按 `humanizer-zh` 规则消除翻译腔与假对比套话，正文数字**全写汉字**、保留英文品牌名；
-   - 产出 `output/$date/script.md`（750–850 字，约 3 分钟）与 `script_plain.txt`（每行一句，段间留空行）。*(默认手动模式在此暂停确认)*
-4. **零 ASR 配音与字级时间戳直出**：
-   ```powershell
-   python "<ai-weekly-video-bot根>\scripts\tts_generate.py" `
-     --input "output\$date\script_plain.txt" `
-     --output "output\$date\voiceover.wav" `
-     --timestamps-out "output\$date\timestamps.json" `
-     --timing-out "output\$date\timing.json" `
-     --srt-out "output\$date\subtitles.srt"
-   ```
-5. **`≤4096px` 2× 网页切片 + DOM 抠图 + 品牌 Logo/B-roll**：
-   ```powershell
-   python "<ai-weekly-video-bot根>\scripts\capture_webpage.py" --url "<原始URL>" --out "output\$date\pages\<slug>"
-   python "<ai-weekly-video-bot根>\scripts\fetch_broll.py" --logos "openai,anthropic,google,github" --query "artificial intelligence server" --out "output\$date\visuals" --sources-md "output\$date\sources.md"
-   ```
-   *(`--stage prep` 到此写 `prep_summary.md` 结束)*
-6. **注入 Shotcraft 电影感套件并实现成片（严读 [shotcraft-fusion-guide.md](./references/shotcraft-fusion-guide.md) §二）**：
-   - 在工程 `remotion/` 下运行：
-     ```powershell
-     python "<ai-weekly-video-bot根>\scripts\scaffold_shotcraft_kit.py" `
-       --remotion-dir "output\$date\talkcraft-proj\remotion" `
-       --copy-demos "opening/spotlight-hero-card/SpotlightHeroCard.tsx,camera/terminal-3d/Terminal3D.tsx,data/chart-live-moves/AxisRescaleShockV2.tsx,effects/slam-entrance-moves/ScoreSlam.tsx"
-     ```
-   - 网页镜头一律用全幅 `PageCam`（`rotX/rotY/persp` + `dof`）配合 `cutouts/*.png` 词锚破框悬浮（`softShadow(48)` + `<Sheen>`），数据与动作配 `DigitRoll` 与 `SpeedBlur`，彻底告别左小框右白卡 PPT。
-7. **双门禁强检 → 分段并行 GPU 渲染 → BGM 自动闪避交付**：
-   ```powershell
-   python "$env:USERPROFILE\.gemini\config\skills\video-talkcraft\scripts\card_lint.py" "output\$date\talkcraft-proj\remotion\src"
-   python "<ai-weekly-video-bot根>\scripts\verify_scene_craft.py" --remotion-dir "output\$date\talkcraft-proj\remotion" --mode weekly
-   # 经 render_shots.mjs --all --parallel 4 渲出初版有声片 raw_render.mp4 后，自动混入闪避 BGM + 两遍 -15 LUFS 归一：
-   python "<ai-weekly-video-bot根>\scripts\mix_bgm_ducking.py" `
-     --video "output\$date\talkcraft-proj\remotion\out\raw_render.mp4" `
-     --timestamps "output\$date\timestamps.json" `
-     --preset tech-house `
-     --also-nobgm `
-     --output "output\$date\weekly_ai.mp4"
-   ```
-   - 手动模式链接并打开 `http://localhost:5199/?tracks`（已开启 RTX 4060 `ANGLE` + `JPEG-92` + `4` 并发极速导出）；`--auto` 写 `run_summary.md` 并 `--mark-used`。
+## 3. 路径、门禁与上游
 
----
+- **统一解析顺序**：显式 `VIDEO_BOT_SKILL_<NAME>` 覆盖 → `~/.skills-manager/skills`（中央干净库，优先）→ `~/.gemini/config/skills` → 工作区 `.agents/skills`（最后回退）。所有脚本和预检共用 `runtime/upstreams.py`；实际路径与上游状态写入体检报告和 `run.json`。
+- **卡片门禁归本项目所有**：`scripts/verify_scene_craft.py` 同时检查 ≤4096px 纹理、场景真实使用 Shotcraft 组件/demo、`src/cards/*.tsx` 与固定版 `video-talkcraft/template/cards` 的保真相似度（≥0.55）和真实 import/渲染（`UNUSED_CARD`）。**不要直接执行 `.gemini` 下的 `card_lint.py` 当唯一门禁**——skills-manager 更新后它可能不含 Usage Gate。`src/cards` 存在但存在复制未用的卡会失败；删掉未用卡或在场景中真实挂载，不要用 `--skip-usage` 绕过。
+- **渲染 profile**：`config/render_profiles.toml` 的 `gpu`（ANGLE + JPEG-92 + 并发 4）是默认，另有 `balanced/cpu`。`remotion.config.ts` 仍由 `scaffold_shotcraft_kit.py` 生成；端口/启动路径从解析器取，不再写死用户目录。
+- `humanizer-zh` 逻辑别名优先回退到本机已安装的 `humanizer-zh-2`，其次 `humanizer-zh-3`；写稿时按它去 AI 味，保留事实、数字和品牌名。
+- 下游许可证：`video-shotcraft` 为 Apache-2.0；`anything2explainer` 与 `video-talkcraft` 是非商业许可（工具本身商业使用需授权，产出视频归创作者）。打包时 `publish.json` 自动记录锁定 revision 与授权类别。
 
-## 3. 模式二：每周 GitHub 高星开源项目介绍（`--mode github` · 1B 纯 `video-shotcraft` 强鼓点大片）
+## 4. 交付与发布
 
-专为单个爆火 AI 开源仓库（或本周 Top 3 飙星项目巡礼）打造 **60–90 秒高能产品宣传片**，完整执行 `<video-shotcraft根>/SKILL.md` 与 [shotcraft-fusion-guide.md](./references/shotcraft-fusion-guide.md) §三：
+`package` 命令阶段自动调用 `social-video-publisher` 生成 `<run>/publish_bundle/`：
 
-1. **抓取本周 GitHub 高星 AI 仓库与 README 深度情报**（或传 `--repo owner/name` 指定仓库）：
-   ```powershell
-   $date = Get-Date -Format "yyyy-MM-dd"
-   python "<ai-weekly-video-bot根>\scripts\fetch_news.py" `
-     --mode github --hours 168 --top-repos 5 `
-     --out "output\$date\github_candidates.json"
-   ```
-   自动获得实时 `stars`、`language`、`license`、一句话定位 `pitch`、真实安装命令 `install_commands`、核心特性与 `has_benchmark`。
-   - *手动模式*：若未指定单仓，先列出 Top 3–5 飙星候选（附 Star 数与一句话亮点）让用户挑做「Top 1 单项目大片（推荐）」还是「Top 3 快闪巡礼」，并确认是否纯音乐卡点（默认推荐）或附 30–45 秒极简金句短口播。
-2. **音乐先行：测定 BGM 精确节拍网格 `beatF(n)`**：
-   ```powershell
-   python "<ai-weekly-video-bot根>\scripts\analyze_bgm_beats.py" `
-     --preset tech-house `
-     --out-dir "output\$date\github-promo\src"
-   ```
-   生成 `beat_grid.json` 与 `beatsGrid.ts`（含最小二乘拟合 `BPM`、`T0_SEC`、`beatF(n)` 与 `STRONG_KICK_BEATS`）。
-3. **采集 GitHub 仓库页 `3840×≤3840` 切片与 DOM 抠图 + 品牌/语言图标**：
-   ```powershell
-   python "<ai-weekly-video-bot根>\scripts\capture_webpage.py" `
-     --url "https://github.com/<owner>/<repo>" `
-     --out "output\$date\github-promo\public\pages\repo"
-   python "<ai-weekly-video-bot根>\scripts\fetch_broll.py" `
-     --logos "github,python" `
-     --out "output\$date\github-promo\public"
-   ```
-   *(`--stage prep` 到此输出 `prep_summary.md` 结束)*
-4. **搭建 Remotion 工程并注入黄金 6 镜真实源码**：
-   - 软链统一运行时 `node_modules`，运行 `scaffold_shotcraft_kit.py` 一键注入 `PageCam`、`Polish`、`Look`、`DigitRoll` 与黄金 6 镜真实 `demos/` 组件：
-     ```powershell
-     python "<ai-weekly-video-bot根>\scripts\scaffold_shotcraft_kit.py" `
-       --remotion-dir "output\$date\github-promo" `
-       --copy-demos "opening/spotlight-hero-card/SpotlightHeroCard.tsx,effects/slam-entrance-moves/ScoreSlam.tsx,camera/terminal-3d/Terminal3D.tsx,ui-entrance/deck-deal-flyin/DeckDealFlyin.tsx,data/chart-live-moves/AxisRescaleShockV2.tsx,outro/logo-shrink-wordmark-lockup/LogoShrinkWordmarkLockup.tsx"
-     ```
-   - 按 `shotcraft-fusion-guide.md` §三 编排 6 镜（痛点炸场 → 仓库 2.5D 俯冲 + `DigitRoll` Star 暴涨 → `Terminal3D` 真实命令安装实演 → `DeckDealFlyin` 特性发牌与架构图破框悬浮 → 跑分/生态矩阵 → 开源协议与地址收束），所有切点与重拍严格钉在 `beatF(n)` 上；
-   - 按 `<video-shotcraft根>/references/sfx-sourcing.md` 搭配动作音效，并按 `<video-shotcraft根>/references/workbench.md` 编写 `src/workbench.ts` 多轨拆解清单。
-5. **门禁校验 → GPU 极速双版渲染 → 打开 `5198` 工作台**：
-   ```powershell
-   python "<ai-weekly-video-bot根>\scripts\verify_scene_craft.py" --remotion-dir "output\$date\github-promo" --mode github
-   ```
-   - 导出带 BGM 版 `output/$date/github_spotlight.mp4` 与无 BGM 版 `output/$date/github_spotlight_nobgm.mp4`（两遍 `-15 LUFS` 归一）；
-   - 手动模式下运行 `node "$env:USERPROFILE\.gemini\config\skills\video-shotcraft\workbench\scripts\open.mjs" "output\$date\github-promo"` 一键打开 **`http://localhost:5198` `video-shotcraft` 原生工作台**；`--auto` 模式跳过弹窗，写 `run_summary.md` 并 `--mark-used`。
+- 无 `--targets`：只生成通用交接包（master、竖版派生、字幕、brief）。
+- 有 `--targets`：生成平台草稿与 `<run>/publish_copy.template.json`；此时 `publish_copy` 为等待 Agent。流程：
+  1. 读模板与 `references/stages/publish.md`，写 `<run>/publish_copy.json`（各平台标题/正文/标签、可见性、定时等）。
+  2. 重跑打包：`python $bot rerun --run "<run>" --stage package --force`，再 `python $bot run --run "<run>" --until package`（会带上已有 `publish_copy.json`）。
+  3. `python $bot complete --run "<run>" --stage publish_copy`；再 `run --auto --until publish_review` 停下等用户审核。
+  4. 用户明确确认后：`complete --stage publish_review --note "user approved"`；然后按 `social-video-publisher` 的 `validate → approve → publish --dry-run → publish` 执行。
 
----
+**不要**由视频流水线的 `--auto` 自动调用 `publisher approve` 或 `publisher publish`。真实投递的审批哈希、账号锁、对账与重试规则全部在 [social-video-publisher/SKILL.md](../social-video-publisher/SKILL.md)。
 
-## 4. 模式三：单事件深度原理科普（`--mode deep` · `anything2explainer` 黑底 MG）
+## 5. 运行产物与排障
 
-1. 运行 `fetch_news.py --mode weekly --hours 168` 筛选本周技术深度第 1 的核心 AI 话题，`--extract-url` 提纯一手论文/博客核实事实写入 `output/$date/deep_topic.md`。
-2. 读取 `<anything2explainer根>/SKILL.md` 在 `output/$date/explainer-<slug>/` 执行 8 阶段流程（解说词过 `humanizer-zh` 去 AI 味，默认 3–5 分钟中文、点阵波幕底 `dots`、`edge-tts` `zh-CN-YunxiNeural` 原速）。
-3. 导出 `output/$date/deep_explainer.mp4`，`--auto` 下写入 `run_summary.md` 并 `--mark-used`。
+- 每次运行的核心状态：`run.json`（唯一事实源）、`events.jsonl`、`logs/`、`qa/gates.json`、`build_manifest.json`、`assets_manifest.json`、最终成片与 `publish_bundle/`。
+- 日志不写环境变量；不要把 cookie/token 放进运行目录。账号/cookie/SQLite 全在 `VIDEO_BOT_HOME`。
+- 仍要手动跑某条底层命令时，看 [references/manual-recipes.md](./references/manual-recipes.md)，使用占位符路径和 `preflight` 解析出的根目录，不复制旧文档里的硬编码用户目录。
+- 常见失败：缺依赖看 `setup_hints`；`UPSTREAM_DRIFT` 见 §0；`UNUSED_CARD` 见 §3；`COPY_NOT_REVIEWED` 见 §4；`needs_reconcile` 交发布对账处理，绝不直接重发。

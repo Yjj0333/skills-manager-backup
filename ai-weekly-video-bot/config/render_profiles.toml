@@ -1,0 +1,19 @@
+default = "gpu"
+
+# These values are recorded in run.json and can be referenced when writing
+# remotion.config.ts. Existing projects remain compatible with the previous
+# ANGLE + JPEG-92 + 4-concurrency defaults.
+[profiles.gpu]
+chromium_opengl_renderer = "angle"
+jpeg_quality = 92
+concurrency = 4
+
+[profiles.balanced]
+chromium_opengl_renderer = "angle"
+jpeg_quality = 85
+concurrency = 2
+
+[profiles.cpu]
+chromium_opengl_renderer = "swangle"
+jpeg_quality = 80
+concurrency = 2
