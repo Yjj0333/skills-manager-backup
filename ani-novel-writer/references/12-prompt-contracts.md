@@ -9,7 +9,7 @@
 ```bash
 # 1) 上下文（带预算）：返回九层上下文 + layers.rollingMemory / nextRoadmap + budget 报告
 node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> \
-  [--chapter N] [--role writer|critic] [--brief "..."] [--budget-chars 32000] [--final] [--out context.json]
+  [--chapter N] [--role writer|critic] [--brief "..."] [--budget-chars 15000] [--full] [--pretty] [--final] [--out context.json]
 
 # 2) 生成可直接交给宿主的完整提示词（默认 JSON；--out 写为 Markdown 纯文本）
 node <skill_dir>/scripts/novel_cli.mjs build-prompt <novel-dir> \
@@ -52,20 +52,20 @@ node <skill_dir>/scripts/novel_cli.mjs gacha-prompt <novel-dir> --chapter N --fo
 
 ## 二、`assemble-context` 上下文预算（P0）
 
-`assembleChapterContext()` 的默认预算（可用 `options.budget` 或 CLI `--budget-chars` 覆盖字符总量）：
+`assembleChapterContext()` 的默认预算（可用 `options.budget` 或 CLI `--budget-chars` 覆盖字符总量；传 `--full` 恢复宽预算，`assemble-context` / `build-prompt` 默认紧凑 JSON 输出，传 `--pretty` 美化）：
 
 | 项目 | 默认 | 行为 |
 | --- | --- | --- |
-| `maxChars` | 32000（JSON 序列化字符，软预算） | 返回 `budget.overBudget`；不静默删事实；超预算时先用 `trimmed/dropped` 定位 |
-| `rollingMemoryChars` | 1500 | 滚动前情摘要上限 |
-| `rollingMemoryEarliest` / `rollingMemoryRecent` | 2 / 10 | 保留最早 2 条 + 最近 10 条章节 frontmatter `summary`；缺摘要的章不编造 |
-| `previousTailChars` / `previousFullIfShortChars` | 2600 / 5000 | 上一章 ≤5000 字保留全文；否则只保留结尾约 2600 字作承接锚点 |
-| `maxCharacters` / `maxCharacterChars` | 10 / 9000 | 人物卡总量 ≤9000 字时全带；超过则按“主角/核心标签 + 本章章节卡/上一章结尾/路标/伏笔命中”排序，取 ≤10 人且总量 ≤9000 字 |
-| `maxThreads` / `maxThreadsFinale` | 10 / 16 | 未回收伏笔普通章最多 10 条；`--final` 时 16 条 |
-| `maxBlueprintChars` / `maxWorldChars` | 6000 / 4000 | 总纲/世界观超长时保留首尾锚点，中间标注“上下文预算省略”；完整文件以磁盘为准 |
-| `ledgerTailItems` | 20 | `ledger.timeline` / `ledger.continuity` 只带最近 20 条；`worldRules/characters/decisions` 完整 |
-| `nextRoadmapChapters` / `nextRoadmapEachChars` | 2 / 220 | 下一至两章章节卡压成只读路标（只定钩子/伏笔方向，禁止提前写完） |
-| `maxPreferences` | 12 | 最近作者偏好条数 |
+| `maxChars` | 15000（JSON 序列化字符，软预算；`--full` 32000） | 返回 `budget.overBudget`；不静默删事实；超预算时先用 `trimmed/dropped` 定位 |
+| `rollingMemoryChars` | 900（`--full` 1500） | 滚动前情摘要上限 |
+| `rollingMemoryEarliest` / `rollingMemoryRecent` | 2 / 6（`--full` 2 / 10） | 保留最早 2 条 + 最近 6 条章节 frontmatter `summary`；缺摘要的章不编造 |
+| `previousTailChars` / `previousFullIfShortChars` | 1100 / 1400（`--full` 2600 / 5000） | 上一章 ≤1400 字保留全文；否则只保留结尾约 1100 字作承接锚点 |
+| `maxCharacters` / `maxCharacterChars` | 2 / 2500（`--full` 10 / 9000） | 按“章节卡/brief 命中 → 上一章出场 → 主角/核心标签”排序，取 ≤2 人且总量 ≤2500 字；已载入全卡的角色在 `ledger.characters` 去重静态字段 |
+| `maxThreads` / `maxThreadsFinale` | 6 / 12（`--full` 10 / 16） | 未回收伏笔普通章最多 6 条；`--final` 时 12 条；不重复输出 `openThreads` |
+| `maxBlueprintChars` / `maxWorldChars` | 900 / 800（`--full` 6000 / 4000） | 总纲/世界观超长时保留首尾锚点，中间标注“上下文预算省略”；完整文件以磁盘为准 |
+| `ledgerTailItems` | 4（`--full` 20） | `ledger.timeline` / `ledger.continuity` / `ledger.worldFacts` 只带最近 4 条；`ledger.characters` 知识/物品/能力/关系各截尾 3/4/3/3 条；`worldRules/decisions` 完整 |
+| `nextRoadmapChapters` / `nextRoadmapEachChars` | 1 / 150（`--full` 2 / 220） | 下一章章节卡压成只读路标（只定钩子/伏笔方向，禁止提前写完） |
+| `maxPreferences` | 8（`--full` 12） | 最近作者偏好条数 |
 
 **重要语义**
 

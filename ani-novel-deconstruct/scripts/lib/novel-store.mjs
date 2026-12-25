@@ -30,6 +30,29 @@ export const SYNC_START = "<!-- ani-sync:start -->";
 export const SYNC_END = "<!-- ani-sync:end -->";
 export const DASHBOARD_REL = "00_作品总览.md";
 export const CONTEXT_BUDGET_DEFAULTS = Object.freeze({
+  maxChars: 15000,
+  rollingMemoryChars: 900,
+  rollingMemoryEarliest: 2,
+  rollingMemoryRecent: 6,
+  previousTailChars: 1100,
+  previousFullIfShortChars: 1400,
+  maxCharacters: 2,
+  maxCharacterChars: 2500,
+  maxThreads: 6,
+  maxThreadsFinale: 12,
+  maxBlueprintChars: 900,
+  maxWorldChars: 800,
+  ledgerTailItems: 4,
+  ledgerCharKnowledgeTail: 3,
+  ledgerCharItemsTail: 4,
+  ledgerCharAbilitiesTail: 3,
+  ledgerCharRelationshipsTail: 3,
+  nextRoadmapChapters: 1,
+  nextRoadmapEachChars: 150,
+  maxPreferences: 8,
+});
+
+export const CONTEXT_BUDGET_FULL = Object.freeze({
   maxChars: 32000,
   rollingMemoryChars: 1500,
   rollingMemoryEarliest: 2,
@@ -743,7 +766,8 @@ export async function assembleChapterContext(novelDir, options = {}) {
     throw new CliError("INVALID_ARGS", `role 仅支持 writer 或 critic（收到：${role}）`);
   }
   const brief = options.brief ? String(options.brief).trim() : null;
-  const budgetCfg = { ...CONTEXT_BUDGET_DEFAULTS, ...(options.budget ?? {}) };
+  const baseBudget = options.full === true ? CONTEXT_BUDGET_FULL : CONTEXT_BUDGET_DEFAULTS;
+  const budgetCfg = { ...baseBudget, ...(options.budget ?? {}) };
   if (options.budgetChars !== undefined) budgetCfg.maxChars = Number(options.budgetChars);
   if (!Number.isFinite(budgetCfg.maxChars) || budgetCfg.maxChars < 2000) {
     throw new CliError("INVALID_ARGS", "context budget maxChars 须为不小于 2000 的数字");
@@ -908,6 +932,7 @@ export async function assembleChapterContext(novelDir, options = {}) {
     const name = extractCharacterDisplayName({ id, content });
     charFiles.push({ id, name, path: rel, content });
   }
+  const charPrimaryRef = `${brief ?? ""}\n${chapterCard ?? ""}`;
   const refParts = [
     brief ?? "",
     chapterCard ?? "",
@@ -916,10 +941,15 @@ export async function assembleChapterContext(novelDir, options = {}) {
     unresolvedThreads.map((t) => `${t.text ?? ""} ${t.title ?? ""}`).join("\n"),
   ];
   const refText = refParts.join("\n");
+  const ledgerRefText = [
+    brief ?? "",
+    chapterCard ?? "",
+    previousChapter?.content ?? "",
+  ].join("\n");
   const totalCharSize = charFiles.reduce((sum, c) => sum + c.content.length, 0);
   let characters = charFiles;
   let characterMode = "all";
-  if (totalCharSize > budgetCfg.maxCharacterChars) {
+  if (totalCharSize > budgetCfg.maxCharacterChars || charFiles.length > budgetCfg.maxCharacters) {
     characterMode = "relevant";
     const rankedChars = charFiles.map((c, i) => {
       const fm = parseFrontmatter(c.content).frontmatter ?? {};
@@ -929,9 +959,10 @@ export async function assembleChapterContext(novelDir, options = {}) {
         ...(Array.isArray(fm.aliases) ? fm.aliases : String(fm.aliases ?? fm["别名"] ?? "").split(/[,，、\s]+/)),
       ].map((x) => String(x ?? "").trim()).filter(Boolean);
       const keys = [...new Set([c.name, c.id, ...aliases].filter(Boolean))];
-      const hits = keys.reduce((sum, k) => sum + countOccurrences(refText, k), 0);
+      const primaryHits = keys.reduce((sum, k) => sum + countOccurrences(charPrimaryRef, k), 0);
+      const secondaryHits = keys.reduce((sum, k) => sum + countOccurrences(previousChapter?.content ?? "", k), 0);
       const isCore = /主角|女主|男主|核心/.test(roleText);
-      return { c, i, hits, isCore, score: (isCore ? 1000 : 0) + hits * 10 - i * 0.001 };
+      return { c, i, hits: primaryHits + secondaryHits, isCore, score: primaryHits * 40 + secondaryHits * 10 + (isCore ? 15 : 0) - i * 0.001 };
     }).sort((a, b) => b.score - a.score);
     const selected = [];
     let used = 0;
@@ -959,10 +990,21 @@ export async function assembleChapterContext(novelDir, options = {}) {
     const roleLabel = String(entry.role ?? "");
     const isCore = id === "hero" || /主角|女主|男主|核心/.test(roleLabel);
     const isReferenced = (id && selectedCharIds.has(id))
-      || (name && (selectedCharNames.has(name) || refText.includes(name)))
-      || (id && refText.includes(id));
+      || (name && (selectedCharNames.has(name) || ledgerRefText.includes(name)))
+      || (id && ledgerRefText.includes(id));
     if (!isCore && !isReferenced) continue;
-    const clone = { ...entry };
+    // When full character card is already included in this context, omit duplicate static role/goal text.
+    const clone = options.full !== true && ((id && selectedCharIds.has(id)) || (name && selectedCharNames.has(name)))
+      ? {
+        id: entry.id,
+        name: entry.name,
+        ...(entry.state !== undefined ? { state: entry.state } : {}),
+        ...(Array.isArray(entry.knowledge) ? { knowledge: entry.knowledge } : {}),
+        ...(Array.isArray(entry.items) ? { items: entry.items } : {}),
+        ...(Array.isArray(entry.abilities) ? { abilities: entry.abilities } : {}),
+        ...(Array.isArray(entry.relationships) ? { relationships: entry.relationships } : {}),
+      }
+      : { ...entry };
     const trimField = (field, limit) => {
       if (!Array.isArray(clone[field]) || clone[field].length <= limit) return;
       trimmed.push({

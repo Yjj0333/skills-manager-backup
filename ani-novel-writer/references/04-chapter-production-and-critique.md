@@ -36,9 +36,9 @@ node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role criti
 
 **上下文预算（P0，`assemble-context` 自动执行）**：原九层权威上下文保持不变，但 `assembleChapterContext()` 会按预算裁剪并把元数据记入 `budget`（详见 [12-prompt-contracts.md](./12-prompt-contracts.md)）：
 
-- `layers.rollingMemory`：只用 `<N` 章已提交 frontmatter `summary`，保留最早 2 条 + 最近 10 条，总长约 ≤1500 字；文章摘要缺失不编造。
-- `layers.previousChapter`：上一章 ≤5000 字保留全文；更长时只保留结尾约 2600 字，并带 `truncated:true / originalChars`；不要把截断当成情节缺失。
-- `layers.characters`：人物卡总量 ≤9000 字时全带；超过时按“主角/核心标签 + 本章章节卡/上一章结尾/下一章路标/未回收伏笔命中”排序，最多 10 人且总量 ≤9000 字。
+- `layers.rollingMemory`：只用 `<N` 章已提交 frontmatter `summary`，保留最早 2 条 + 最近 6 条，总长约 ≤900 字；文章摘要缺失不编造。
+- `layers.previousChapter`：上一章 ≤1400 字保留全文；更长时只保留结尾约 1100 字，并带 `truncated:true / originalChars`；不要把截断当成情节缺失。
+- `layers.characters`：默认按“本章章节卡/brief 命中 → 上一章出场 → 主角/核心标签”排序，最多 2 人且总量 ≤2500 字（`ledger.characters` 同口径截尾：知识 3/物品 4/能力 3/关系 3；`timeline`/`continuity`/`worldFacts` 各留最近 4 条；`assemble-context` 默认紧凑 JSON 输出，传 `--full` 可恢复宽预算、`--pretty` 可美化输出）。
 - `layers.ledger.unresolvedThreads`：普通章最多 10 条、`--final` 最多 16 条；按“已逾期 → 回收期内/即将到期 → 已排期 → 未排期”排序（账本可选 `dueFrom/dueTo`）；`timeline/continuity` 只带最近 20 条，`worldRules/characters/decisions` 保留。
 - `layers.nextRoadmap`：下一至两章章节卡压成每章 ≤220 字的只读路标，**只控制章尾钩子与伏笔方向，禁止提前写完**。
 - 总纲/世界观超长时保留首尾锚点（默认各 6000/4000 字并标注省略）；完整文件始终以磁盘为准。

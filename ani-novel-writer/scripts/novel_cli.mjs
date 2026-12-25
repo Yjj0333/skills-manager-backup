@@ -1066,7 +1066,7 @@ async function cmdSetPhase(positional, flags) {
 }
 
 async function cmdAssembleContext(positional, flags) {
-  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: assemble-context <novel-dir> [--chapter N] [--role writer|critic] [--brief \"...\"] [--budget-chars N] [--final] [--out <path>]");
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: assemble-context <novel-dir> [--chapter N] [--role writer|critic] [--brief \"...\"] [--budget-chars N] [--full] [--pretty] [--final] [--out <path>]");
   let budgetChars;
   if (flags["budget-chars"] !== undefined) {
     budgetChars = Number(flags["budget-chars"]);
@@ -1077,11 +1077,12 @@ async function cmdAssembleContext(positional, flags) {
     role: flags.role,
     brief: flags.brief,
     budgetChars,
+    full: flags.full === true,
     finalChapter: flags.final === true,
   });
   if (flags.out) {
     const outPath = path.resolve(String(flags.out));
-    await atomicWrite(outPath, JSON.stringify(result, null, 2));
+    await atomicWrite(outPath, flags.pretty === true ? JSON.stringify(result, null, 2) : JSON.stringify(result));
     return { ok: true, outPath, chapter: result.chapter, role: result.role, totalChars: result.totalChars, budget: result.budget };
   }
   return result;
@@ -1114,6 +1115,7 @@ async function cmdBuildPrompt(positional, flags) {
     role: contextRole,
     brief: flags.brief,
     budgetChars,
+    full: flags.full === true,
     finalChapter: flags.final === true,
   });
 
@@ -1699,7 +1701,8 @@ async function main() {
     throw new CliError("UNKNOWN_COMMAND", `未知命令：${cmd ?? "(空)"}。可用命令：${COMMAND_LIST}`);
   }
   const output = await handler(positional, flags);
-  process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
+  const compactStdout = (cmd === "assemble-context" || cmd === "build-prompt") && flags.pretty !== true;
+  process.stdout.write(`${compactStdout ? JSON.stringify(output) : JSON.stringify(output, null, 2)}\n`);
 }
 
 function isEntryModule() {
