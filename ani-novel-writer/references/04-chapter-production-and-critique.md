@@ -116,8 +116,8 @@ node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role criti
 
 ### 1. 隔离执行与前置确定性检查
 
-- **默认执行（节省 Token）**：日常**单章写作**写完后，由当前智能体**显式切换为冷眼独立验收视角**，只依据九层权威上下文、待验收草稿与下方 CLI 预检结果逐项举证，输出符合 [07-file-contracts-and-schemas.md](./07-file-contracts-and-schemas.md) 的 Critic JSON（**不要每章都派子智能体**）。
-- **何时派子智能体**：① `auto-volume` 整卷托管默认采用**每 10 章 1 个批次写手子智能体串行接力 + 1 个独立只读 Critic 子智能体盲审**（每 10 章共 2 次，绝不并行写章；无子智能体环境退回主会话直写，详见 [11-auto-volume.md](./11-auto-volume.md)）；② 卷末复审、`golden3-audit` 盲审，或作者明确要求单章隔离 / 启用 `--verify-high` 二审时，派发**只读、无聊天历史**的独立子智能体。
+- **默认执行（节省 Token）**：日常单章写完后，由当前智能体**显式切换为冷眼独立验收视角**，只依据九层权威上下文、待验收草稿与下方 CLI 预检结果逐项举证，输出符合 [07-file-contracts-and-schemas.md](./07-file-contracts-and-schemas.md) 的 Critic JSON（**不要每章都派子智能体**）。
+- **何时派子智能体**：默认只在 **每 10 章批次复审 / 卷末复审**（含 `auto-volume` 的 `review` 节点），或作者明确要求单章隔离 / 启用 `--verify-high` 二审时，才派发**只读、无聊天历史**的独立子智能体。
 - **完整模式前置预检**：
   ```bash
   node <skill_dir>/scripts/novel_cli.mjs check-overlap <prev-chapter-path> <draft-path>
