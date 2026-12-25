@@ -21,6 +21,7 @@ import {
   resolveMarketPaths,
   saveMarketSummary,
   scanMarketRadar,
+  summarizeMarketTrends,
   validateAndNormalizeSummary,
   writeMarketReports,
 } from "./lib/market-radar.mjs";
@@ -32,7 +33,7 @@ const COMMAND_LIST = [
 ].join(", ");
 
 async function cmdMarketScan(positional, flags) {
-  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: market-scan <dir> [--platforms p1,p2] [--sources s1,s2] [--limit 30] [--timeout 15000] [--from-file <path>] [--html] [--in-place]");
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: market-scan <dir> [--platforms p1,p2] [--sources s1,s2] [--fanqie-scope full|quick] [--fanqie-channel all|male|female] [--fanqie-boards all|new|reading] [--fanqie-categories id1,名2] [--concurrency 4] [--refresh-cache] [--limit 30] [--timeout 15000] [--from-file <path>] [--html] [--in-place]");
   const paths = await resolveMarketPaths(path.resolve(positional[0]), { inPlace: Boolean(flags["in-place"]) });
   let importedData;
   if (flags["from-file"]) {
@@ -45,10 +46,18 @@ async function cmdMarketScan(positional, flags) {
   const snapshot = await scanMarketRadar(paths.radarRoot, {
     platforms: parseListFlag(flags.platforms),
     sources: parseListFlag(flags.sources),
+    fanqieScope: flags["fanqie-scope"] ? String(flags["fanqie-scope"]) : "full",
+    fanqieChannel: flags["fanqie-channel"] ? String(flags["fanqie-channel"]) : "all",
+    fanqieBoards: flags["fanqie-boards"] ? String(flags["fanqie-boards"]) : "all",
+    fanqieCategories: parseListFlag(flags["fanqie-categories"]),
+    concurrency: flags.concurrency ? Number(flags.concurrency) : 4,
+    refreshCache: Boolean(flags["refresh-cache"]),
     limit: flags.limit ? Number(flags.limit) : 30,
     timeoutMs: flags.timeout ? Number(flags.timeout) : 15_000,
     importedData,
   });
+  const history = await listMarketHistory(paths.radarRoot);
+  const trends = summarizeMarketTrends(snapshot, history.length);
   const diffFromPrevious = diffSnapshots(previous, snapshot);
   const summaryCurrent = Boolean(existingSummary && existingSummary.snapshotCapturedAt === snapshot.capturedAt);
   const reports = await writeMarketReports(paths, snapshot, null, diffFromPrevious);
@@ -64,11 +73,13 @@ async function cmdMarketScan(positional, flags) {
     reportDir: paths.reportDir,
     capturedAt: snapshot.capturedAt,
     sources: snapshot.sources,
+    sourceCount: snapshot.sources.length,
     itemCount: snapshot.items.length,
     succeededSources: snapshot.sources.filter((s) => s.status === "succeeded").length,
     failedSources: snapshot.sources.filter((s) => s.status === "failed").length,
     summaryCurrent,
     diffFromPrevious,
+    trends,
     reports: { ...reports, ...(htmlPath ? { html: htmlPath } : {}) },
   };
 }
@@ -101,7 +112,7 @@ async function cmdMarketHistory(positional, flags) {
 }
 
 async function cmdMarketContext(positional, flags) {
-  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: market-context <dir> [--captured-at <iso>] [--preset full|balanced] [--platforms ...] [--sources ...] [--include-ids ...] [--exclude-ids ...] [--keyword ...] [--category ...] [--top <N>] [--in-place]");
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: market-context <dir> [--captured-at <iso>] [--preset full|balanced] [--platforms ...] [--sources ...] [--channel male|female|all] [--board new|reading|all] [--min-read-count N] [--tag ...] [--golden-title] [--sort rank|read|delta] [--dedupe-books] [--include-ids ...] [--exclude-ids ...] [--keyword ...] [--category ...] [--top <N>] [--in-place]");
   const paths = await resolveMarketPaths(path.resolve(positional[0]), { inPlace: Boolean(flags["in-place"]) });
   const snapshot = await getMarketSnapshot(paths.radarRoot, flags["captured-at"] ? String(flags["captured-at"]) : undefined);
   if (!snapshot) throw new CliError("MARKET_RADAR_SNAPSHOT_NOT_FOUND", "没有找到可用的市场快照，请先运行 market-scan。");
@@ -109,6 +120,13 @@ async function cmdMarketContext(positional, flags) {
     preset: flags.preset ? String(flags.preset) : "full",
     platforms: parseListFlag(flags.platforms),
     sources: parseListFlag(flags.sources),
+    channels: parseListFlag(flags.channel),
+    boards: parseListFlag(flags.board),
+    minReadCount: flags["min-read-count"],
+    tags: parseListFlag(flags.tag),
+    goldenTitle: Boolean(flags["golden-title"]),
+    sort: flags.sort ? String(flags.sort) : "rank",
+    dedupeBooks: Boolean(flags["dedupe-books"]),
     includeIds: parseListFlag(flags["include-ids"]),
     excludeIds: parseListFlag(flags["exclude-ids"]),
     keywords: parseListFlag(flags.keyword),

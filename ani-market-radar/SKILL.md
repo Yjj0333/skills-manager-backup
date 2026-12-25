@@ -27,10 +27,10 @@ description: >-
 
 | 命令 | 作用 |
 | --- | --- |
-| `market-scan <dir> [--platforms ...] [--sources ...] [--limit 30] [--from-file <f>] [--html]` | 阶段一：采集 6 榜、归档、对比变动并导出报告/HTML |
-| `market-status <dir>` | 查看快照、条数、`summaryCurrent` 与历史数 |
+| `market-scan <dir> [--platforms ...] [--fanqie-scope full\|quick] [--fanqie-channel all\|male\|female] [--fanqie-boards all\|new\|reading] [--fanqie-categories ...] [--refresh-cache] [--html]` | 阶段一：默认扫番茄全 74 子榜+起点/晋江，补全字数/标签/在读并导出 |
+| `market-status <dir>` | 查看快照、条数、`summaryCurrent`、趋势与历史数 |
 | `market-history <dir> [--captured-at <iso>]` | 列出或读取历史快照与分析 |
-| `market-context <dir> [--preset full\|balanced] [--platforms ...] [--sources ...] [--include-ids ...] [--exclude-ids ...] [--keyword ...] [--category ...] [--top N]` | 阶段二前：筛选去重并导出待分析上下文 |
+| `market-context <dir> [--preset full\|balanced] [--channel ...] [--board ...] [--min-read-count N] [--tag ...] [--golden-title] [--sort rank\|read\|delta] [--dedupe-books] [--top N]` | 阶段二前：筛选去重导出上下文 |
 | `market-save-summary <dir> --input <json> [--sources ...] [--selected-ids ...] [--html]` | 阶段二后：校验落盘报告、开书指令并刷新 HTML |
 | `market-quickstart <dir> --pick <id\|label\|index> [--mode guided\|autonomous_opening] [--record-pref]` | 选卡生成原创开书提示词，可选记偏好 |
 | `market-export-html <dir> [--captured-at <iso>] [--out <p>]` | 重新导出交互式 HTML 面板 |
@@ -45,9 +45,9 @@ description: >-
 
 > 作者确认前不自动跳到下一阶段；其它可选路径写在正文，不放进 footer。
 
-- **扫榜完（等待确认范围）** → `ani-market-radar`｜汇报条数/变动/路径后停下，等作者确认分析范围｜可直接复制：“按每榜 Top 10 均衡分析”
-- **来源部分失败或没有新数据** → `ani-market-radar`｜说明失败来源与现有快照是否可用，让作者选重试或用旧快照｜可直接复制：“用现有快照按均衡 Top10 分析”
-- **分析 JSON 校验失败** → `ani-market-radar`｜按校验错误补齐/修正 JSON（最多重试 1 次），不要硬落盘｜可直接复制：“按校验错误修正分析 JSON 再保存”
+- **扫榜完（等确认范围）** → `ani-market-radar`｜汇报条数/变动/路径后停下等确认｜可直接复制：“按每榜 Top 10 均衡分析”
+- **来源失败/无新数据** → `ani-market-radar`｜说明失败来源与旧快照是否可用｜可直接复制：“用现有快照按均衡 Top10 分析”
+- **分析 JSON 校验失败** → `ani-market-radar`｜按错误修正 JSON（最多 1 次）｜可直接复制：“按校验错误修正分析 JSON 再保存”
 - **分析落盘完** → `ani-market-radar`｜选感觉卡生成原创开书提示词｜可直接复制：“用第 1 个感觉卡引导开书并记偏好”
-- **选卡完** → `ani-novel-writer`｜用开书提示词在独立小说目录立项开书｜可直接复制：“用刚才的开书提示词在独立小说目录立项开书”
-- **想继续比较/导出** → `ani-market-radar`｜导出/打开 HTML 选书面板或换卡比较｜可直接复制：“重新导出 HTML 选书面板”
+- **选卡完** → `ani-novel-writer`｜在独立小说目录立项开书｜可直接复制：“用刚才的开书提示词在独立小说目录立项开书”
+- **继续比较/导出** → `ani-market-radar`｜导出 HTML 选书面板｜可直接复制：“重新导出 HTML 选书面板”

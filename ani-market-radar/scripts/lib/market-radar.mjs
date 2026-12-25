@@ -19,6 +19,20 @@ export const PLATFORM_LABELS = {
   jinjiang: "晋江文学城",
 };
 
+export const FANQIE_CHANNEL_LABELS = {
+  male: "男频",
+  female: "女频",
+};
+
+export const FANQIE_BOARD_LABELS = {
+  new: "新书榜",
+  reading: "阅读榜",
+};
+
+export const FANQIE_GOLDEN_READ_MIN = 50_000;
+const BOOK_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const FANQIE_STATUS_LABELS = new Set(["连载中", "已完结", "完结", "停更", "断更"]);
+
 export const MARKET_SOURCES = [
   { id: "fanqie-reading", platform: "fanqie", label: "番茄小说 · 阅读榜", sourceUrl: "https://fanqienovel.com/rank" },
   { id: "fanqie-new", platform: "fanqie", label: "番茄小说 · 新书榜", sourceUrl: "https://fanqienovel.com/rank/1_1" },
@@ -62,6 +76,28 @@ function makeItemId(sourceId, rank, key) {
   return createHash("sha256").update(`${sourceId}:${rank}:${key}`, "utf8").digest("hex").slice(0, 24);
 }
 
+export function parseReadCount(value) {
+  const raw = String(value ?? "").replace(/,/g, "").trim();
+  if (!raw) return undefined;
+  const m = raw.match(/(\d+(?:\.\d+)?)\s*([万亿])?/);
+  if (!m) return undefined;
+  const num = Number(m[1]);
+  if (!Number.isFinite(num) || num < 0) return undefined;
+  const unit = m[2];
+  if (unit === "亿") return Math.round(num * 100_000_000);
+  if (unit === "万") return Math.round(num * 10_000);
+  return Math.round(num);
+}
+
+export function parseWordCount(value) {
+  return parseReadCount(value);
+}
+
+export function isGoldenTitle(title) {
+  const len = Array.from(String(title ?? "").trim()).length;
+  return len >= 13 && len <= 15;
+}
+
 function stripOptionalEmpty(item) {
   const out = {
     id: item.id,
@@ -72,8 +108,19 @@ function stripOptionalEmpty(item) {
   };
   if (item.author) out.author = item.author;
   if (item.category) out.category = item.category;
+  if (item.channel === "male" || item.channel === "female") out.channel = item.channel;
+  if (item.boardType === "new" || item.boardType === "reading") out.boardType = item.boardType;
+  if (item.status) out.status = item.status;
+  if (item.wordCount) out.wordCount = item.wordCount;
+  if (Number.isFinite(item.readCount) && item.readCount >= 0) out.readCount = Math.round(item.readCount);
+  if (Array.isArray(item.tags)) {
+    const cleanTags = [...new Set(item.tags.map((t) => String(t ?? "").trim()).filter((t) => t && !hasPrivateUseCharacters(t)))].slice(0, 8);
+    if (cleanTags.length) out.tags = cleanTags;
+  }
   if (item.heatLabel) out.heatLabel = item.heatLabel;
   if (item.sourceUrl) out.sourceUrl = item.sourceUrl;
+  if (Number.isFinite(item.rankDelta)) out.rankDelta = Math.trunc(item.rankDelta);
+  if (item.isNew === true) out.isNew = true;
   return out;
 }
 
@@ -144,6 +191,42 @@ export function parseJinjiangRanking(html, source, limit = 30) {
   return dedupeBySourceUrl(rows, limit);
 }
 
+export function discoverFanqieCategorySources(indexHtml, options = {}) {
+  const channelFilter = String(options.channel ?? "all").toLowerCase();
+  const boardFilter = String(options.boards ?? "all").toLowerCase();
+  const catFilters = Array.isArray(options.categories)
+    ? options.categories.map((c) => String(c ?? "").trim().toLocaleLowerCase("zh-CN")).filter(Boolean)
+    : [];
+  const seen = new Set();
+  const discovered = [];
+  for (const match of String(indexHtml ?? "").matchAll(/href="(\/rank\/([01])_([12])_(\d+))"[^>]*>([^<]+)</g)) {
+    const [, href, genderCode, typeCode, categoryId, rawLabel] = match;
+    const category = plainText(rawLabel ?? "");
+    if (!category || seen.has(href)) continue;
+    seen.add(href);
+    const channel = genderCode === "0" ? "female" : "male";
+    const boardType = typeCode === "1" ? "new" : "reading";
+    if (channelFilter !== "all" && channel !== channelFilter) continue;
+    if (boardFilter !== "all" && boardType !== boardFilter) continue;
+    if (catFilters.length) {
+      const catLower = category.toLocaleLowerCase("zh-CN");
+      const matched = catFilters.some((f) => f === categoryId || catLower.includes(f));
+      if (!matched) continue;
+    }
+    discovered.push({
+      id: `fanqie-${genderCode}-${typeCode}-${categoryId}`,
+      platform: "fanqie",
+      channel,
+      boardType,
+      categoryId,
+      category,
+      label: `番茄${FANQIE_CHANNEL_LABELS[channel]}${FANQIE_BOARD_LABELS[boardType]} · ${category}`,
+      sourceUrl: absoluteUrl("https://fanqienovel.com/rank", href),
+    });
+  }
+  return discovered;
+}
+
 export function parseFanqieRanking(html, source, limit = 30) {
   const blocks = String(html ?? "").match(/<div class="rank-book-item">[\s\S]*?(?=<div class="rank-book-item">|<\/main>|<footer|<\/body>|$)/g) ?? [];
   const rows = [];
@@ -152,11 +235,16 @@ export function parseFanqieRanking(html, source, limit = 30) {
     if (!titleMatch) return;
     const title = plainText(titleMatch[2] ?? "");
     const author = plainText(block.match(/<div class="author">[\s\S]*?<span[^>]*>([\s\S]*?)<\/span>/)?.[1] ?? "");
-    const footer = plainText(block.match(/<div class="book-item-footer">([\s\S]*?)<\/div>/)?.[1] ?? "");
     const rank = Number(block.match(/book-item-index"><h1>0?(\d+)<\/h1>/)?.[1] ?? index + 1);
     if (!title || !Number.isInteger(rank) || rank <= 0) return;
     const sourceUrl = absoluteUrl(source.sourceUrl, titleMatch[1] ?? "");
-    const heatLabel = footer.match(/在读[^，。]*/)?.[0];
+    const countText = plainText(block.match(/book-item-count[^>]*>([\s\S]*?)<\/span>/)?.[1] ?? "");
+    const statusText = plainText(block.match(/book-item-footer-status[^>]*>([\s\S]*?)<\/span>/)?.[1] ?? "");
+    const footerStart = block.indexOf('class="book-item-footer"');
+    const footerFallback = footerStart >= 0 ? plainText(block.slice(footerStart)) : "";
+    const heatLabel = (countText || footerFallback).match(/在读[：:]?\s*[\d.]+\s*[万亿]?|在读[^，。\s]*/)?.[0]?.replace(/\s+/g, "");
+    const readCount = heatLabel ? parseReadCount(heatLabel) : undefined;
+    const statusMatch = (statusText || footerFallback).match(/连载中|已完结|完结/);
     rows.push(stripOptionalEmpty({
       id: makeItemId(source.id, rank, sourceUrl),
       sourceId: source.id,
@@ -164,6 +252,11 @@ export function parseFanqieRanking(html, source, limit = 30) {
       rank,
       title,
       author: author || undefined,
+      category: source.category || undefined,
+      channel: source.channel || undefined,
+      boardType: source.boardType || undefined,
+      status: statusMatch ? (statusMatch[0] === "完结" ? "已完结" : statusMatch[0]) : undefined,
+      readCount,
       heatLabel: heatLabel || undefined,
       sourceUrl,
     }));
@@ -172,39 +265,136 @@ export function parseFanqieRanking(html, source, limit = 30) {
 }
 
 export function parseFanqieDetail(html, item) {
-  const title = plainText(String(html ?? "").match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "");
-  const author = plainText(String(html ?? "").match(/author-name-text[^>]*>([\s\S]*?)<\/a>/)?.[1] ?? "");
-  if (!title || hasPrivateUseCharacters(title)) {
+  const source = String(html ?? "");
+  if (source.includes("rank-book-item")) {
+    throw new Error("响应为榜单页而非作品详情页");
+  }
+  const title = plainText(source.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "");
+  const authorMatch = source.match(/<(?:a|span)[^>]*class="[^"]*author-name-text[^"]*"[^>]*>([\s\S]*?)<\/(?:a|span)>/);
+  const authorFallback = authorMatch ? authorMatch[1] : (source.match(/author-name-text[^>]*>([^<]+)<\/(?:a|span)>/)?.[1] ?? "");
+  const author = plainText(authorFallback);
+  if (!title || hasPrivateUseCharacters(title) || /^\d{1,3}$/.test(title)) {
     throw new Error("作品详情页未提供可读书名");
   }
+  const yellowLabels = [...source.matchAll(/<span[^>]*class="[^"]*info-label-yellow[^"]*"[^>]*>([\s\S]*?)<\/span>/g)]
+    .map((m) => plainText(m[1] ?? ""))
+    .filter((t) => t && !hasPrivateUseCharacters(t));
+  const greyLabels = [...source.matchAll(/<span[^>]*class="[^"]*info-label-grey[^"]*"[^>]*>([\s\S]*?)<\/span>/g)]
+    .map((m) => plainText(m[1] ?? ""))
+    .filter((t) => t && !hasPrivateUseCharacters(t));
+  const allLabels = [...yellowLabels, ...greyLabels];
+  const statusLabel = allLabels.find((l) => FANQIE_STATUS_LABELS.has(l));
+  const wordRaw = plainText(source.match(/<div[^>]*class="[^"]*info-count-word[^"]*"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "");
+  const categoryFromDetail = yellowLabels.find((l) => !FANQIE_STATUS_LABELS.has(l));
+  const resolvedCategory = item.category || categoryFromDetail || undefined;
+  const tags = [...new Set(greyLabels.filter((l) => !FANQIE_STATUS_LABELS.has(l) && l !== resolvedCategory))].slice(0, 8);
   return stripOptionalEmpty({
     ...item,
     title,
-    author: author && !hasPrivateUseCharacters(author) ? author : undefined,
+    author: author && !hasPrivateUseCharacters(author) ? author : (item.author && !hasPrivateUseCharacters(item.author) ? item.author : undefined),
+    category: resolvedCategory,
+    status: statusLabel || item.status || undefined,
+    wordCount: wordRaw && !hasPrivateUseCharacters(wordRaw) ? wordRaw.replace(/\s+/g, "") : (item.wordCount || undefined),
+    tags: tags.length ? tags : item.tags,
   });
 }
 
-export async function hydrateFanqieItems(items, fetcher = fetch, timeoutMs = 15_000) {
-  const hydrated = [];
-  for (let offset = 0; offset < items.length; offset += 4) {
-    const batch = await Promise.all(
-      items.slice(offset, offset + 4).map(async (item) => {
-        if (![item.title, item.author].some(hasPrivateUseCharacters)) return item;
-        try {
-          const response = await fetcher(item.sourceUrl, {
-            headers: { "user-agent": USER_AGENT },
-            signal: AbortSignal.timeout(timeoutMs),
-          });
-          if (!response.ok) return null;
-          return parseFanqieDetail(await response.text(), item);
-        } catch {
-          return null;
+async function loadBookCache(radarRoot) {
+  if (!radarRoot) return {};
+  const raw = await readOptional(path.join(radarRoot, "book-cache.json"));
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function saveBookCache(radarRoot, cache) {
+  if (!radarRoot) return;
+  const entries = Object.entries(cache).slice(-2500);
+  await atomicWrite(path.join(radarRoot, "book-cache.json"), JSON.stringify(Object.fromEntries(entries)));
+}
+
+function applyCachedMeta(item, entry) {
+  return stripOptionalEmpty({
+    ...item,
+    title: entry.title && !hasPrivateUseCharacters(entry.title) ? entry.title : item.title,
+    author: entry.author && !hasPrivateUseCharacters(entry.author) ? entry.author : item.author,
+    category: item.category || entry.category || undefined,
+    status: item.status || entry.status || undefined,
+    wordCount: entry.wordCount || item.wordCount || undefined,
+    tags: Array.isArray(entry.tags) && entry.tags.length ? entry.tags : item.tags,
+  });
+}
+
+export async function hydrateFanqieItems(items, fetcher = fetch, timeoutMs = 15_000, options = {}) {
+  const concurrency = Math.max(1, Math.min(12, Number(options.concurrency) || 4));
+  const delayMs = Math.max(0, Number(options.delayMs) || 0);
+  const cache = options.cache && typeof options.cache === "object" ? options.cache : null;
+  const inFlight = options.inFlight instanceof Map ? options.inFlight : new Map();
+  const refreshCache = Boolean(options.refreshCache);
+  const now = Date.now();
+  const results = new Array(items.length).fill(null);
+
+  const fetchMeta = (item) => {
+    const key = item.sourceUrl;
+    if (!key) return Promise.resolve(null);
+    if (inFlight.has(key)) return inFlight.get(key);
+    const p = (async () => {
+      try {
+        const response = await fetcher(key, {
+          headers: { "user-agent": USER_AGENT },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!response.ok) return null;
+        const detail = parseFanqieDetail(await response.text(), item);
+        const meta = {
+          title: detail.title,
+          author: detail.author,
+          category: detail.category,
+          status: detail.status,
+          wordCount: detail.wordCount,
+          tags: detail.tags,
+          cachedAt: now,
+        };
+        if (cache) cache[key] = meta;
+        return meta;
+      } catch {
+        return null;
+      }
+    })();
+    inFlight.set(key, p);
+    return p;
+  };
+
+  for (let offset = 0; offset < items.length; offset += concurrency) {
+    const slice = items.slice(offset, offset + concurrency);
+    await Promise.all(
+      slice.map(async (item, localIdx) => {
+        const idx = offset + localIdx;
+        const needsPuaFix = [item.title, item.author].some(hasPrivateUseCharacters);
+        const cached = !refreshCache && cache && item.sourceUrl ? cache[item.sourceUrl] : null;
+        const cacheFresh = Boolean(cached && Number.isFinite(cached.cachedAt) && (now - cached.cachedAt) < BOOK_CACHE_TTL_MS);
+        if (cacheFresh && !hasPrivateUseCharacters(cached.title)) {
+          results[idx] = applyCachedMeta(item, cached);
+          return;
         }
+        const meta = await fetchMeta(item);
+        if (meta) {
+          results[idx] = applyCachedMeta(item, meta);
+          return;
+        }
+        // Only drop items whose title is still unreadable PUA after detail hydration fails.
+        results[idx] = needsPuaFix && hasPrivateUseCharacters(item.title) ? null : item;
       }),
     );
-    hydrated.push(...batch.filter((item) => item !== null));
+    if (delayMs > 0 && offset + concurrency < items.length) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
   }
-  return hydrated;
+  return results.filter((item) => item !== null);
 }
 
 function parseRankingByPlatform(html, source, limit) {
@@ -443,7 +633,13 @@ export function normalizeImportedSnapshot(rawData, limit = 30) {
       : sourceById.get(sourceId).sourceUrl;
     const author = raw?.author ? String(raw.author).trim() : undefined;
     const category = raw?.category ? String(raw.category).trim() : undefined;
+    const channel = raw?.channel === "male" || raw?.channel === "female" ? raw.channel : sourceById.get(sourceId)?.channel;
+    const boardType = raw?.boardType === "new" || raw?.boardType === "reading" ? raw.boardType : sourceById.get(sourceId)?.boardType;
+    const status = raw?.status ? String(raw.status).trim() : undefined;
+    const wordCount = raw?.wordCount ? String(raw.wordCount).trim() : undefined;
     const heatLabel = raw?.heatLabel ? String(raw.heatLabel).trim() : undefined;
+    const readCount = Number.isFinite(raw?.readCount) ? Number(raw.readCount) : (heatLabel ? parseReadCount(heatLabel) : undefined);
+    const tags = Array.isArray(raw?.tags) ? raw.tags.map((t) => String(t ?? "").trim()).filter(Boolean) : undefined;
     normalizedItems.push(stripOptionalEmpty({
       id: typeof raw?.id === "string" && raw.id.trim() ? raw.id.trim() : makeItemId(sourceId, rank, title || String(idx)),
       sourceId,
@@ -452,8 +648,16 @@ export function normalizeImportedSnapshot(rawData, limit = 30) {
       title: title.slice(0, 240),
       author: author ? author.slice(0, 120) : undefined,
       category: category ? category.slice(0, 120) : undefined,
+      channel,
+      boardType,
+      status: status ? status.slice(0, 40) : undefined,
+      wordCount: wordCount ? wordCount.slice(0, 40) : undefined,
+      readCount,
+      tags,
       heatLabel: heatLabel ? heatLabel.slice(0, 120) : undefined,
       sourceUrl,
+      rankDelta: Number.isFinite(raw?.rankDelta) ? Number(raw.rankDelta) : undefined,
+      isNew: raw?.isNew === true ? true : undefined,
     }));
   }
 
@@ -575,30 +779,83 @@ async function archiveLatest(radarRoot) {
 export async function scanMarketRadar(radarRoot, options = {}) {
   const limit = Math.max(1, Math.min(30, Number(options.limit) || 30));
   const timeoutMs = Math.max(1000, Math.min(60_000, Number(options.timeoutMs) || 15_000));
+  const usingLiveFetch = !options.fetcher;
+  const concurrency = Math.max(1, Math.min(12, Number(options.concurrency) || 4));
+  const delayMs = options.delayMs !== undefined ? Math.max(0, Number(options.delayMs) || 0) : (usingLiveFetch ? 120 : 0);
+  const fanqieScope = String(options.fanqieScope ?? "full").toLowerCase();
+  const fanqieChannel = String(options.fanqieChannel ?? "all").toLowerCase();
+  const fanqieBoards = String(options.fanqieBoards ?? "all").toLowerCase();
+  const fanqieCategories = Array.isArray(options.fanqieCategories) ? options.fanqieCategories : [];
+  const refreshCache = Boolean(options.refreshCache);
   const fetcher = options.fetcher ?? fetch;
 
   let snapshot;
   if (options.importedData) {
     snapshot = normalizeImportedSnapshot(options.importedData, limit);
   } else {
-    const chosenSources = selectSources({ platforms: options.platforms, sources: options.sources });
-    const results = await Promise.all(
-      chosenSources.map(async (source) => {
-        try {
-          const response = await fetcher(source.sourceUrl, {
-            headers: { "user-agent": USER_AGENT },
-            signal: AbortSignal.timeout(timeoutMs),
+    const baseSources = selectSources({ platforms: options.platforms, sources: options.sources });
+    const explicitSources = Boolean(options.sources?.length && !options.sources.includes("all"));
+    const includesFanqie = baseSources.some((s) => s.platform === "fanqie");
+    const shouldExpandFanqie = includesFanqie && fanqieScope !== "quick" && !explicitSources;
+
+    let finalSources = baseSources;
+    const preFetchedHtml = new Map();
+    if (shouldExpandFanqie) {
+      try {
+        const indexUrl = "https://fanqienovel.com/rank";
+        const idxResp = await fetcher(indexUrl, {
+          headers: { "user-agent": USER_AGENT },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (idxResp.ok) {
+          const idxHtml = await idxResp.text();
+          const discovered = discoverFanqieCategorySources(idxHtml, {
+            channel: fanqieChannel,
+            boards: fanqieBoards,
+            categories: fanqieCategories,
           });
-          if (!response.ok) throw new Error(`榜单页面返回 HTTP ${response.status}`);
-          const html = await readRankingPage(response, source);
+          if (discovered.length > 0) {
+            finalSources = [
+              ...discovered,
+              ...baseSources.filter((s) => s.platform !== "fanqie"),
+            ];
+          } else {
+            preFetchedHtml.set(indexUrl, idxHtml);
+          }
+        }
+      } catch {
+        // Fallback to legacy baseSources if discovery fails.
+      }
+    }
+
+    const bookCache = includesFanqie ? await loadBookCache(radarRoot) : null;
+    const inFlight = new Map();
+    const results = new Array(finalSources.length);
+    for (let offset = 0; offset < finalSources.length; offset += concurrency) {
+      const batch = finalSources.slice(offset, offset + concurrency);
+      await Promise.all(batch.map(async (source, localIdx) => {
+        const idx = offset + localIdx;
+        try {
+          let html;
+          if (preFetchedHtml.has(source.sourceUrl)) {
+            html = preFetchedHtml.get(source.sourceUrl);
+          } else {
+            const response = await fetcher(source.sourceUrl, {
+              headers: { "user-agent": USER_AGENT },
+              signal: AbortSignal.timeout(timeoutMs),
+            });
+            if (!response.ok) throw new Error(`榜单页面返回 HTTP ${response.status}`);
+            html = await readRankingPage(response, source);
+          }
           const parsed = parseRankingByPlatform(html, source, limit);
           const items = source.platform === "fanqie"
-            ? await hydrateFanqieItems(parsed, fetcher, timeoutMs)
+            ? await hydrateFanqieItems(parsed, fetcher, timeoutMs, { concurrency, delayMs, cache: bookCache, inFlight, refreshCache })
             : parsed;
           if (!items.length) throw new Error("页面结构变化或需要浏览器渲染，未识别到公开作品元数据");
-          return { source: { ...source, status: "succeeded", itemCount: items.length }, items };
+          const droppedPuaCount = source.platform === "fanqie" ? Math.max(0, parsed.length - items.length) : 0;
+          results[idx] = { source: { ...source, status: "succeeded", itemCount: items.length, ...(droppedPuaCount ? { droppedPuaCount } : {}) }, items };
         } catch (err) {
-          return {
+          results[idx] = {
             source: {
               ...source,
               status: "failed",
@@ -608,8 +865,14 @@ export async function scanMarketRadar(radarRoot, options = {}) {
             items: [],
           };
         }
-      }),
-    );
+      }));
+      if (delayMs > 0 && offset + concurrency < finalSources.length) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    }
+    if (bookCache && Object.keys(bookCache).length > 0) {
+      await saveBookCache(radarRoot, bookCache);
+    }
 
     const previous = await getMarketSnapshot(radarRoot);
     const prevMs = previous?.capturedAt ? Date.parse(previous.capturedAt) : 0;
@@ -624,16 +887,52 @@ export async function scanMarketRadar(radarRoot, options = {}) {
 
   // Ensure monotonic capturedAt when importing older/same-ms snapshots too
   const previous = await getMarketSnapshot(radarRoot);
+  if (snapshot.items.length === 0 && previous?.items?.length > 0) {
+    const firstErr = snapshot.sources.find((s) => s.error)?.error ?? "全部榜单采集失败";
+    throw new MarketRadarError(
+      "MARKET_SCAN_ALL_FAILED",
+      `本次全部榜单采集均失败（${firstErr}），已保留旧快照（${previous.capturedAt}，${previous.items.length} 条），未覆盖。`,
+      { sources: snapshot.sources },
+    );
+  }
   if (previous?.capturedAt && Date.parse(snapshot.capturedAt) <= Date.parse(previous.capturedAt)) {
     if (!options.preserveCapturedAt) {
       snapshot.capturedAt = new Date(Date.parse(previous.capturedAt) + 1).toISOString();
     }
+  }
+  if (previous) {
+    stampRankChanges(previous, snapshot);
   }
 
   await archiveLatest(radarRoot);
   await atomicWrite(path.join(snapshotDirFor(radarRoot, snapshot.capturedAt), "snapshot.yaml"), stringifyYaml(snapshot));
   await atomicWrite(path.join(radarRoot, "latest.yaml"), stringifyYaml(snapshot));
   return snapshot;
+}
+
+function stampRankChanges(previous, current) {
+  if (!previous || !Array.isArray(previous.items)) return;
+  const itemKey = (item) => `${item.sourceId}:${item.sourceUrl || item.title}`;
+  const prevBySource = new Map();
+  for (const item of previous.items) {
+    let map = prevBySource.get(item.sourceId);
+    if (!map) {
+      map = new Map();
+      prevBySource.set(item.sourceId, map);
+    }
+    map.set(itemKey(item), item);
+  }
+  for (const item of current.items ?? []) {
+    const prevMap = prevBySource.get(item.sourceId);
+    if (!prevMap) continue; // Do not mark everything as new when expanding scan scope.
+    const prev = prevMap.get(itemKey(item));
+    if (!prev) {
+      item.isNew = true;
+    } else if (Number.isInteger(prev.rank) && Number.isInteger(item.rank)) {
+      const delta = prev.rank - item.rank;
+      if (delta !== 0) item.rankDelta = delta;
+    }
+  }
 }
 
 export function diffSnapshots(previous, current) {
@@ -654,6 +953,7 @@ export function diffSnapshots(previous, current) {
   const sourceIds = [...new Set([...prevBySource.keys(), ...currBySource.keys()])];
   const bySource = [];
   const newEntries = [];
+  const risingEntries = [];
   let totalAdded = 0;
   let totalRemoved = 0;
   for (const sourceId of sourceIds) {
@@ -662,11 +962,21 @@ export function diffSnapshots(previous, current) {
     let addedCount = 0;
     let removedCount = 0;
     for (const [k, item] of currMap.entries()) {
-      if (!prevMap.has(k)) {
+      const prev = prevMap.get(k);
+      if (!prev) {
         addedCount += 1;
-        if (newEntries.length < 10) {
-          newEntries.push({ sourceId, rank: item.rank, title: item.title });
+        if (newEntries.length < 15) {
+          newEntries.push({ sourceId, rank: item.rank, title: item.title, category: item.category });
         }
+      } else if (Number.isInteger(prev.rank) && Number.isInteger(item.rank) && prev.rank > item.rank) {
+        risingEntries.push({
+          sourceId,
+          rank: item.rank,
+          prevRank: prev.rank,
+          delta: prev.rank - item.rank,
+          title: item.title,
+          category: item.category,
+        });
       }
     }
     for (const k of prevMap.keys()) {
@@ -679,12 +989,108 @@ export function diffSnapshots(previous, current) {
       ?? sourceId;
     bySource.push({ sourceId, label, addedCount, removedCount });
   }
+  risingEntries.sort((a, b) => b.delta - a.delta);
   return {
     previousCapturedAt: previous.capturedAt ?? null,
     totalAdded,
     totalRemoved,
     bySource,
     newEntries,
+    risingEntries: risingEntries.slice(0, 10),
+  };
+}
+
+export function summarizeMarketTrends(snapshot, historyCount = 1) {
+  if (!snapshot || !Array.isArray(snapshot.items)) return null;
+  const uniqueMap = new Map();
+  const categories = new Map();
+  const tags = new Map();
+  const byChannel = { male: 0, female: 0, unspecified: 0 };
+  let newCount = 0;
+  let risingCount = 0;
+
+  for (const item of snapshot.items) {
+    const key = item.sourceUrl || `${item.platform}:${item.title}`;
+    const existing = uniqueMap.get(key);
+    if (!existing || (item.readCount ?? -1) > (existing.readCount ?? -1)) {
+      uniqueMap.set(key, item);
+    }
+    if (item.isNew) newCount += 1;
+    if ((item.rankDelta ?? 0) > 0) risingCount += 1;
+
+    if (item.category) {
+      const catKey = `${item.channel ?? "all"}:${item.category}`;
+      const catEntry = categories.get(catKey) ?? {
+        category: item.category,
+        channel: item.channel ?? null,
+        bookCount: 0,
+        goldenReadCount: 0,
+        newCount: 0,
+        risingCount: 0,
+        totalReadCount: 0,
+        maxReadCount: 0,
+      };
+      catEntry.bookCount += 1;
+      if ((item.readCount ?? 0) >= FANQIE_GOLDEN_READ_MIN) catEntry.goldenReadCount += 1;
+      if (item.isNew) catEntry.newCount += 1;
+      if ((item.rankDelta ?? 0) > 0) catEntry.risingCount += 1;
+      if (Number.isFinite(item.readCount)) {
+        catEntry.totalReadCount += item.readCount;
+        if (item.readCount > catEntry.maxReadCount) catEntry.maxReadCount = item.readCount;
+      }
+      categories.set(catKey, catEntry);
+    }
+  }
+
+  let goldenReadCount = 0;
+  let goldenTitleCount = 0;
+  for (const item of uniqueMap.values()) {
+    if (item.channel === "male") byChannel.male += 1;
+    else if (item.channel === "female") byChannel.female += 1;
+    else byChannel.unspecified += 1;
+    if ((item.readCount ?? 0) >= FANQIE_GOLDEN_READ_MIN) goldenReadCount += 1;
+    if (isGoldenTitle(item.title)) goldenTitleCount += 1;
+    for (const tag of item.tags ?? []) {
+      tags.set(tag, (tags.get(tag) ?? 0) + 1);
+    }
+  }
+
+  const uniqueCount = uniqueMap.size;
+  const topCategories = [...categories.values()]
+    .sort((a, b) => (b.goldenReadCount - a.goldenReadCount) || (b.newCount + b.risingCount - a.newCount - a.risingCount) || (b.maxReadCount - a.maxReadCount))
+    .slice(0, 10);
+  const hotTags = [...tags.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh-CN"))
+    .slice(0, 20)
+    .map(([tag, count]) => ({ tag, count }));
+  const topByReadCount = [...uniqueMap.values()]
+    .filter((i) => Number.isFinite(i.readCount) && i.readCount > 0)
+    .sort((a, b) => b.readCount - a.readCount)
+    .slice(0, 10)
+    .map((i) => ({
+      id: i.id,
+      title: i.title,
+      author: i.author,
+      category: i.category,
+      channel: i.channel,
+      heatLabel: i.heatLabel,
+      readCount: i.readCount,
+    }));
+
+  return {
+    snapshotCount: historyCount,
+    totalItems: snapshot.items.length,
+    uniqueBooks: uniqueCount,
+    categoryCount: new Set([...categories.values()].map((c) => c.category)).size,
+    byChannel,
+    goldenReadCount,
+    goldenTitleCount,
+    goldenTitleRatio: uniqueCount ? Math.round((goldenTitleCount / uniqueCount) * 100) : 0,
+    newCount,
+    risingCount,
+    topCategories,
+    hotTags,
+    topByReadCount,
   };
 }
 
@@ -694,6 +1100,8 @@ export async function getMarketStatus(paths) {
     getMarketSummary(paths.radarRoot),
     listMarketHistory(paths.radarRoot),
   ]);
+  const hasBookCache = await readOptional(path.join(paths.radarRoot, "book-cache.json")) !== null;
+  const trends = latest ? summarizeMarketTrends(latest, history.length) : null;
   return {
     mode: paths.mode,
     radarRoot: paths.radarRoot,
@@ -701,12 +1109,15 @@ export async function getMarketStatus(paths) {
     hasSnapshot: Boolean(latest),
     latestCapturedAt: latest?.capturedAt ?? null,
     itemCount: latest?.items?.length ?? 0,
+    sourceCount: latest?.sources?.length ?? 0,
     sources: latest?.sources ?? [],
     hasSummary: Boolean(summary),
     summaryCurrent: Boolean(summary && latest && summary.snapshotCapturedAt === latest.capturedAt),
     summaryGeneratedAt: summary?.generatedAt ?? null,
     summarySnapshotCapturedAt: summary?.snapshotCapturedAt ?? null,
     historyCount: history.length,
+    hasBookCache,
+    trends,
     reports: {
       snapshotMd: path.join(paths.reportDir, paths.snapshotMdName),
       summaryMd: path.join(paths.reportDir, paths.summaryMdName),
@@ -733,8 +1144,23 @@ export function buildMarketContext(snapshot, options = {}) {
   const availableSources = (snapshot.sources ?? []).filter((s) => s.status === "succeeded");
   const platformSet = options.platforms?.length ? new Set(options.platforms.map((p) => p.toLowerCase())) : null;
   const sourceFilter = options.sources?.length && !options.sources.includes("all") ? new Set(options.sources) : null;
+  const channelSet = options.channels?.length && !options.channels.includes("all")
+    ? new Set(options.channels.map((c) => c.toLowerCase()))
+    : null;
+  const boardSet = options.boards?.length && !options.boards.includes("all")
+    ? new Set(options.boards.map((b) => b.toLowerCase()))
+    : null;
   const includeIds = options.includeIds?.length ? new Set(options.includeIds) : null;
   const excludeIds = options.excludeIds?.length ? new Set(options.excludeIds) : new Set();
+  const minReadCount = options.minReadCount !== undefined && options.minReadCount !== null && options.minReadCount !== ""
+    ? Math.max(0, Number(options.minReadCount) || 0)
+    : 0;
+  const goldenTitleOnly = Boolean(options.goldenTitle);
+  const sortMode = String(options.sort ?? "rank").toLowerCase();
+  const dedupeBooks = Boolean(options.dedupeBooks);
+  const tagFilters = Array.isArray(options.tags)
+    ? options.tags.map((t) => String(t).trim().toLocaleLowerCase("zh-CN")).filter(Boolean)
+    : [];
   const keywords = Array.isArray(options.keywords)
     ? options.keywords.map((k) => String(k).trim().toLocaleLowerCase("zh-CN")).filter(Boolean)
     : [];
@@ -745,6 +1171,8 @@ export function buildMarketContext(snapshot, options = {}) {
   const matchingSources = availableSources.filter((src) => {
     if (platformSet && !platformSet.has(src.platform)) return false;
     if (sourceFilter && !sourceFilter.has(src.id)) return false;
+    if (channelSet && (!src.channel || !channelSet.has(src.channel))) return false;
+    if (boardSet && (!src.boardType || !boardSet.has(src.boardType))) return false;
     return true;
   });
   if (!matchingSources.length) {
@@ -758,10 +1186,12 @@ export function buildMarketContext(snapshot, options = {}) {
   const hasExplicitTop = options.top !== undefined && options.top !== null && options.top !== "";
   const topPerSource = hasExplicitTop
     ? Math.max(1, Math.min(30, Number(options.top)))
-    : (preset === "balanced" ? (matchingSources.length > 1 ? 10 : 30) : 30);
+    : (preset === "balanced"
+      ? (matchingSources.length > 24 ? 2 : matchingSources.length > 6 ? 3 : matchingSources.length > 1 ? 10 : 30)
+      : 30);
   const sourceMap = new Map(matchingSources.map((s) => [s.id, s]));
 
-  const selectedItems = [];
+  let selectedItems = [];
   const bySource = [];
   for (const src of matchingSources) {
     const seen = new Set();
@@ -773,27 +1203,28 @@ export function buildMarketContext(snapshot, options = {}) {
       seen.add(dedupeKey);
       if (includeIds && !includeIds.has(item.id)) continue;
       if (excludeIds.has(item.id)) continue;
+      if (minReadCount > 0 && (item.readCount ?? 0) < minReadCount) continue;
+      if (goldenTitleOnly && !isGoldenTitle(item.title)) continue;
       if (categories.length) {
         const itemCat = String(item.category ?? "").toLocaleLowerCase("zh-CN");
         if (!categories.some((c) => itemCat.includes(c))) continue;
       }
+      if (tagFilters.length) {
+        const itemTags = (item.tags ?? []).map((t) => String(t).toLocaleLowerCase("zh-CN"));
+        if (!tagFilters.some((tf) => itemTags.some((it) => it.includes(tf)))) continue;
+      }
       if (keywords.length) {
-        const hay = [item.title, item.author, item.category, item.heatLabel]
+        const hay = [item.title, item.author, item.category, item.heatLabel, item.wordCount, item.status, ...(item.tags ?? [])]
           .filter(Boolean)
           .join(" ")
           .toLocaleLowerCase("zh-CN");
         if (!keywords.some((k) => hay.includes(k))) continue;
       }
       rows.push(stripOptionalEmpty({
-        id: item.id,
-        sourceId: item.sourceId,
+        ...item,
         platform: item.platform ?? src.platform,
-        rank: item.rank,
-        title: item.title,
-        author: item.author,
-        category: item.category,
-        heatLabel: item.heatLabel,
-        sourceUrl: item.sourceUrl,
+        channel: item.channel ?? src.channel,
+        boardType: item.boardType ?? src.boardType,
       }));
       if (rows.length >= topPerSource) break;
     }
@@ -808,14 +1239,34 @@ export function buildMarketContext(snapshot, options = {}) {
     }
   }
 
+  if (dedupeBooks) {
+    const best = new Map();
+    for (const item of selectedItems) {
+      const k = item.sourceUrl || `${item.platform}:${item.title}`;
+      const prior = best.get(k);
+      if (!prior || (item.readCount ?? -1) > (prior.readCount ?? -1) || ((item.readCount ?? -1) === (prior.readCount ?? -1) && item.rank < prior.rank)) {
+        best.set(k, item);
+      }
+    }
+    selectedItems = [...best.values()];
+  }
+
+  if (sortMode === "read") {
+    selectedItems.sort((a, b) => (b.readCount ?? -1) - (a.readCount ?? -1) || a.rank - b.rank);
+  } else if (sortMode === "delta") {
+    selectedItems.sort((a, b) => (Number(Boolean(b.isNew)) - Number(Boolean(a.isNew))) || ((b.rankDelta ?? -999) - (a.rankDelta ?? -999)) || (b.readCount ?? -1) - (a.readCount ?? -1));
+  }
+
   if (!selectedItems.length) {
-    throw new MarketRadarError("MARKET_SELECTION_EMPTY", "筛选后没有任何入选作品，请放宽 --platforms / --sources / --include-ids / --exclude-ids 条件。");
+    throw new MarketRadarError("MARKET_SELECTION_EMPTY", "筛选后没有任何入选作品，请放宽 --platforms / --sources / --channel / --board / --min-read-count / --tag / --include-ids / --exclude-ids 条件。");
   }
 
   return {
     snapshotCapturedAt: snapshot.capturedAt,
     preset,
     topPerSource,
+    sort: sortMode,
+    dedupeBooks,
     sourceIds: bySource.map((s) => s.sourceId),
     selectedItemIds: selectedItems.map((i) => i.id),
     selectedCount: selectedItems.length,
@@ -927,7 +1378,17 @@ export function validateAndNormalizeSummary(rawInput, snapshot, options = {}) {
       .map((s) => s.label);
     const corpusParts = [
       ...sourceLabels,
-      ...groundItems.flatMap((i) => [i.title, i.author, i.category, i.heatLabel]),
+      ...groundItems.flatMap((i) => [
+        i.title,
+        i.author,
+        i.category,
+        i.heatLabel,
+        i.status,
+        i.wordCount,
+        i.channel ? FANQIE_CHANNEL_LABELS[i.channel] : null,
+        i.boardType ? FANQIE_BOARD_LABELS[i.boardType] : null,
+        ...(Array.isArray(i.tags) ? i.tags : []),
+      ]),
     ].filter(Boolean);
     const rawHaystack = corpusParts.join("\n").toLocaleLowerCase("zh-CN");
     const compactHaystack = corpusParts.map(compactNormalize).join("\n");
@@ -1089,30 +1550,56 @@ export function renderSnapshotMarkdown(snapshot, existing = null, isObsidian = f
   const header = isObsidian
     ? "---\ntags: [市场雷达, 榜单快照]\n---\n\n# 热门题材雷达 · 最新榜单快照"
     : "# 热门题材雷达 · 最新榜单快照";
+  const trends = summarizeMarketTrends(snapshot);
   const lines = [
     `- **采集时间**：\`${snapshot.capturedAt}\``,
-    `- **数据边界**：仅书名、作者、分类、热度标签与排名（严禁抓取作品正文）`,
-    `- **公开记录数**：${(snapshot.items ?? []).length} 条`,
+    `- **数据边界**：仅书名、作者、分类、标签、字数、在读与排名（严禁抓取作品正文）`,
+    `- **公开记录数**：${(snapshot.items ?? []).length} 条（去重后 ${trends?.uniqueBooks ?? 0} 本，覆盖 ${trends?.categoryCount ?? 0} 个分类）`,
   ];
   if (diffFromPrevious) {
     lines.push(`- **较上次快照变动**（\`${diffFromPrevious.previousCapturedAt ?? "上一版"}\`）：新上榜 ${diffFromPrevious.totalAdded} 本，下榜 ${diffFromPrevious.totalRemoved} 本`);
   }
+  if (trends && trends.uniqueBooks > 0) {
+    lines.push("", "## 赛道与热词速览", "");
+    const parts = [];
+    if (trends.byChannel.female > 0) parts.push(`女频 ${trends.byChannel.female} 本`);
+    if (trends.byChannel.male > 0) parts.push(`男频 ${trends.byChannel.male} 本`);
+    if (trends.goldenReadCount > 0) parts.push(`5万+黄金在读 ${trends.goldenReadCount} 本`);
+    parts.push(`13–15字黄金书名 ${trends.goldenTitleCount} 本（${trends.goldenTitleRatio}%）`);
+    if (trends.newCount > 0 || trends.risingCount > 0) parts.push(`新上榜 ${trends.newCount} · 排名上升 ${trends.risingCount}`);
+    lines.push(`- ${parts.join(" · ")}`);
+    if (trends.hotTags.length) {
+      lines.push(`- **高频卖点热词**：${trends.hotTags.slice(0, 15).map((t) => `${t.tag}(${t.count})`).join("、")}`);
+    }
+    if (trends.topCategories.length) {
+      lines.push(`- **活跃赛道**：${trends.topCategories.slice(0, 8).map((c) => `${c.channel ? FANQIE_CHANNEL_LABELS[c.channel] : ""}${c.category}(5万+:${c.goldenReadCount}/新:${c.newCount})`).join("、")}`);
+    }
+  }
   lines.push("");
+  const compactMode = (snapshot.sources ?? []).length > 12;
   for (const src of snapshot.sources ?? []) {
     const plat = PLATFORM_LABELS[src.platform] ?? src.platform;
-    lines.push(`## ${src.label}（${plat}）`);
+    const items = (snapshot.items ?? []).filter((i) => i.sourceId === src.id);
+    if (compactMode) {
+      lines.push(`<details><summary><strong>${src.label}</strong>（${plat} · ${src.status === "failed" ? "失败" : `${items.length} 条`}）</summary>`, "");
+    } else {
+      lines.push(`## ${src.label}（${plat}）`);
+    }
     if (src.status === "failed") {
       lines.push("", `> 采集失败：${src.error ?? "未知原因"}`, "");
+      if (compactMode) lines.push("</details>", "");
       continue;
     }
-    const items = (snapshot.items ?? []).filter((i) => i.sourceId === src.id);
     lines.push("", `本次识别 ${items.length} 条公开上榜记录（最多 30 条）。`, "");
     for (const item of items) {
-      const meta = [item.author || "作者未公开", item.category, item.heatLabel].filter(Boolean).join(" · ");
+      const badge = item.isNew ? " `[新]`" : (item.rankDelta > 0 ? ` \`[↑${item.rankDelta}]\`` : (item.rankDelta < 0 ? ` \`[↓${Math.abs(item.rankDelta)}]\`` : ""));
+      const tagStr = item.tags?.length ? `标签:${item.tags.slice(0, 4).join("/")}` : null;
+      const meta = [item.author || "作者未公开", item.category, item.heatLabel, item.wordCount, item.status, tagStr].filter(Boolean).join(" · ");
       const link = item.sourceUrl ? ` · [来源](${item.sourceUrl})` : "";
-      lines.push(`- [x] #${item.rank} **${item.title}** — ${meta} \`id:${item.id}\`${link}`);
+      lines.push(`- [x] #${item.rank}${badge} **${item.title}** — ${meta} \`id:${item.id}\`${link}`);
     }
     lines.push("");
+    if (compactMode) lines.push("</details>", "");
   }
   return upsertSyncBlock(existing, header, lines.join("\n"));
 }
@@ -1180,12 +1667,18 @@ export function renderMarketRadarHtml(snapshot, summary = null) {
   const succeededSources = (snapshot.sources ?? []).filter((s) => s.status === "succeeded");
   const failedSources = (snapshot.sources ?? []).filter((s) => s.status === "failed");
   const platforms = [...new Set((snapshot.sources ?? []).map((s) => s.platform))];
+  const channels = [...new Set((snapshot.sources ?? []).map((s) => s.channel).filter(Boolean))];
+  const boardTypes = [...new Set((snapshot.sources ?? []).map((s) => s.boardType).filter(Boolean))];
+  const trends = summarizeMarketTrends(snapshot);
+  const defaultView = succeededSources.length > 10 ? "rollup" : "boards";
   const payload = {
     capturedAt: snapshot.capturedAt,
     sources: snapshot.sources ?? [],
     items: snapshot.items ?? [],
     summary: isCurrentSummary ? summary : null,
     seeds,
+    trends,
+    defaultView,
   };
 
   return `<!doctype html>
@@ -1195,42 +1688,67 @@ export function renderMarketRadarHtml(snapshot, summary = null) {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>热门题材雷达 · ${escapeHtml(snapshot.capturedAt)}</title>
 <style>
-  :root { color-scheme: light; --bg: #f8fafc; --card: #ffffff; --border: #e2e8f0; --text: #0f172a; --muted: #64748b; --accent: #0f172a; --accent-fg: #ffffff; }
+  :root { color-scheme: light; --bg: #f8fafc; --card: #ffffff; --border: #e2e8f0; --text: #0f172a; --muted: #64748b; --accent: #0f172a; --accent-fg: #ffffff; --hot: #dc2626; --hot-bg: #fef2f2; --ok: #0f766e; --ok-bg: #f0fdfa; --gold: #b45309; --gold-bg: #fffbeb; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
-  .wrap { max-width: 1280px; margin: 0 auto; padding: 24px; }
-  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 20px 24px 40px; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
   .top h1 { margin: 0; font-size: 22px; }
-  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
-  .pill { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 7px 14px; border-radius: 999px; font-size: 13px; cursor: pointer; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+  .kpi-label { font-size: 12px; color: var(--muted); }
+  .kpi-val { font-size: 22px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .filter-panel { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+  .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .filter-label { font-size: 12px; color: var(--muted); min-width: 44px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill { border: 1px solid #cbd5e1; background: #fff; color: var(--text); padding: 5px 12px; border-radius: 999px; font-size: 12px; cursor: pointer; line-height: 1.4; }
   .pill.active { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-  .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0 18px; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
-  .toolbar-left { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; flex: 1; min-width: 260px; }
-  .search-input { border: 1px solid #cbd5e1; border-radius: 999px; padding: 7px 14px; font-size: 13px; min-width: 220px; max-width: 320px; width: 100%; background: #fff; color: var(--text); }
-  .toolbar-note { font-size: 14px; color: var(--muted); }
-  .btn-primary { border: 0; background: var(--accent); color: var(--accent-fg); padding: 10px 18px; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .pill.tag-pill.active { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+  .pill .cnt { opacity: .7; margin-left: 4px; font-size: 11px; }
+  .pill .plus { color: #dc2626; font-weight: 600; margin-left: 4px; font-size: 11px; }
+  .pill.active .plus { color: #fca5a5; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0 14px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+  .toolbar-left { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; min-width: 240px; }
+  .search-input { border: 1px solid #cbd5e1; border-radius: 999px; padding: 6px 12px; font-size: 13px; min-width: 200px; max-width: 280px; width: 100%; background: #fff; color: var(--text); }
+  .sort-select { border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 10px; font-size: 12px; background: #fff; color: var(--text); }
+  .toolbar-note { font-size: 13px; color: var(--muted); }
+  .btn-primary { border: 0; background: var(--accent); color: var(--accent-fg); padding: 9px 16px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
   .btn-primary:disabled { opacity: .45; cursor: not-allowed; }
-  .btn-ghost { border: 1px solid var(--border); background: #fff; color: var(--text); padding: 6px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; }
-  .boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 20px; }
+  .btn-ghost { border: 1px solid var(--border); background: #fff; color: var(--text); padding: 5px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; }
+  .btn-ghost.active { background: #e2e8f0; border-color: #94a3b8; font-weight: 600; }
+  .boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; }
   .board { background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
-  .board-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--border); }
-  .board-head h2 { margin: 0 0 4px; font-size: 16px; }
+  .board-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .board-head h2 { margin: 0 0 3px; font-size: 15px; }
   .board-head small { color: var(--muted); font-size: 12px; }
-  .list { max-height: 520px; overflow-y: auto; }
-  .row { display: grid; grid-template-columns: 24px 36px 1fr 24px; align-items: center; gap: 10px; padding: 11px 16px; border-bottom: 1px solid #f1f5f9; }
+  .list { max-height: 560px; overflow-y: auto; }
+  .rollup-wrap { background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+  .rollup-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+  .row { display: grid; grid-template-columns: 22px 46px 1fr auto 22px; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #f1f5f9; }
   .row:last-child { border-bottom: 0; }
   .row input[type="checkbox"] { width: 16px; height: 16px; accent-color: #0f172a; cursor: pointer; }
-  .rank { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .rank { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; align-items: flex-start; line-height: 1.2; }
+  .delta-new { color: var(--hot); font-weight: 700; font-size: 10px; }
+  .delta-up { color: var(--ok); font-weight: 600; font-size: 10px; }
+  .delta-dn { color: #94a3b8; font-size: 10px; }
   .title { font-size: 14px; font-weight: 600; line-height: 1.35; }
   .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .badge { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: #f1f5f9; color: #334155; }
+  .badge.hot { background: var(--hot-bg); color: var(--hot); font-weight: 600; }
+  .badge.gold { background: var(--gold-bg); color: var(--gold); }
+  .badge.ok { background: var(--ok-bg); color: var(--ok); }
+  .read-col { font-size: 13px; font-weight: 600; color: #0f172a; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
   .ext { color: var(--muted); text-decoration: none; font-size: 14px; text-align: center; }
   .ext:hover { color: var(--text); }
-  .summary-card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-bottom: 24px; }
-  .summary-card h2 { margin: 0 0 8px; font-size: 18px; }
-  .summary-card p { margin: 0 0 14px; color: #334155; line-height: 1.6; }
-  .insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 12px; }
-  .insight { border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
-  .insight h3 { margin: 0; font-size: 15px; }
+  .summary-card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+  .summary-card h2 { margin: 0 0 8px; font-size: 17px; }
+  .summary-card p { margin: 0 0 12px; color: #334155; line-height: 1.6; }
+  .insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 10px; }
+  .insight { border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .insight h3 { margin: 0; font-size: 14px; }
   .insight p { margin: 0; font-size: 13px; color: #475569; line-height: 1.5; }
   .insight small { font-size: 12px; color: var(--muted); }
   .insight-actions { display: flex; gap: 8px; margin-top: auto; flex-wrap: wrap; }
@@ -1239,8 +1757,11 @@ export function renderMarketRadarHtml(snapshot, summary = null) {
   .copy-modal { background: #fff; border: 1px solid var(--border); border-radius: 14px; max-width: 680px; width: 100%; padding: 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 20px 40px rgba(15, 23, 42, .18); }
   .copy-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 600; }
   .copy-modal textarea { width: 100%; min-height: 180px; border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-family: inherit; font-size: 13px; line-height: 1.5; resize: vertical; color: var(--text); }
-  .warn { margin: 12px 0; padding: 10px 14px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; font-size: 13px; }
+  .warn { margin: 10px 0; padding: 10px 14px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; font-size: 13px; }
   .empty { text-align: center; padding: 48px 16px; color: var(--muted); }
+  .scroll-x { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+  .scroll-x::-webkit-scrollbar { height: 5px; }
+  .scroll-x::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
 </style>
 </head>
 <body>
@@ -1248,7 +1769,7 @@ export function renderMarketRadarHtml(snapshot, summary = null) {
   <header class="top">
     <div>
       <h1>热门题材雷达</h1>
-      <div style="font-size:12px;color:#64748b;margin-top:4px;">采集时间：${escapeHtml(snapshot.capturedAt)} · 仅书名、作者、分类、热度标签与排名</div>
+      <div style="font-size:12px;color:#64748b;margin-top:4px;">采集时间：${escapeHtml(snapshot.capturedAt)} · 仅公开元数据（书名 / 作者 / 分类 / 在读 / 字数 / 标签 / 排名），不含正文</div>
     </div>
     <div class="pills" id="platformPills">
       ${platforms.map((p) => `<button type="button" class="pill active" data-platform="${escapeHtml(p)}">${escapeHtml(PLATFORM_LABELS[p] ?? p)}</button>`).join("")}
@@ -1256,18 +1777,55 @@ export function renderMarketRadarHtml(snapshot, summary = null) {
     </div>
   </header>
 
+  <section class="kpi-grid" id="kpiGrid"></section>
+
+  <section class="filter-panel">
+    ${(channels.length > 0 || boardTypes.length > 0) ? `
+    <div class="filter-row">
+      ${channels.length > 0 ? `<span class="filter-label">频道</span><div class="pills" id="channelPills"><button type="button" class="pill active" data-channel="all">全部频道</button>${channels.map((c) => `<button type="button" class="pill" data-channel="${escapeHtml(c)}">${escapeHtml(FANQIE_CHANNEL_LABELS[c] ?? c)}</button>`).join("")}</div>` : ""}
+      ${boardTypes.length > 0 ? `<span class="filter-label" style="margin-left:8px;">榜单</span><div class="pills" id="boardPills"><button type="button" class="pill active" data-board="all">全部榜单</button>${boardTypes.map((b) => `<button type="button" class="pill" data-board="${escapeHtml(b)}">${escapeHtml(FANQIE_BOARD_LABELS[b] ?? b)}</button>`).join("")}</div>` : ""}
+    </div>` : ""}
+    <div class="filter-row" id="categoryRow" style="display:none;">
+      <span class="filter-label">分类</span>
+      <div class="pills scroll-x" id="categoryPills"></div>
+    </div>
+    <div class="filter-row" id="tagRow" style="display:none;">
+      <span class="filter-label">热词</span>
+      <div class="pills" id="tagPills"></div>
+    </div>
+    <div class="filter-row">
+      <span class="filter-label">快筛</span>
+      <div class="pills" id="quickChips">
+        <button type="button" class="pill active" data-chip="all">全部</button>
+        <button type="button" class="pill" data-chip="goldenRead">5万+黄金在读</button>
+        <button type="button" class="pill" data-chip="goldenTitle">13–15字书名</button>
+        <button type="button" class="pill" data-chip="isNew">今日新上榜</button>
+        <button type="button" class="pill" data-chip="rising">排名飙升</button>
+        <button type="button" class="pill" data-chip="serial">连载中</button>
+      </div>
+    </div>
+  </section>
+
   <section class="toolbar">
     <div class="toolbar-left">
-      <input type="search" id="searchBox" class="search-input" placeholder="搜索书名 / 作者 / 分类" aria-label="搜索书名、作者或分类" />
+      <input type="search" id="searchBox" class="search-input" placeholder="搜索书名 / 作者 / 分类 / 标签" aria-label="搜索书名、作者、分类或标签" />
+      <select id="sortSelect" class="sort-select" aria-label="排序方式">
+        <option value="rank">按原榜排名</option>
+        <option value="read">按实时在读 ↓</option>
+        <option value="delta">按新上榜 / 升幅 ↓</option>
+        <option value="word">按字数 ↑</option>
+      </select>
+      <button type="button" class="btn-ghost ${defaultView === "rollup" ? "active" : ""}" id="viewRollupBtn">跨榜汇总</button>
+      <button type="button" class="btn-ghost ${defaultView === "boards" ? "active" : ""}" id="viewBoardsBtn">分榜卡片</button>
       <button type="button" class="btn-ghost" id="selectAllVisibleBtn">全选当前</button>
       <button type="button" class="btn-ghost" id="clearAllVisibleBtn">清空已选</button>
-      <div class="toolbar-note" id="selectionNote">已选 ${(snapshot.items ?? []).length} 本作品，可在各榜单右上角全选或逐本调整。</div>
+      <div class="toolbar-note" id="selectionNote">已选 ${(snapshot.items ?? []).length} 本作品</div>
     </div>
     <button type="button" class="btn-primary" id="copyAnalysisBtn">✦ 复制 AI 分析指令 (${(snapshot.items ?? []).length} 本)</button>
   </section>
 
   ${isStaleSummary ? `<div class="warn" id="staleSummaryBanner">榜单已更新，当前分析基于旧快照（${escapeHtml(summary.snapshotCapturedAt)}），请重新勾选并开始 AI 分析。</div>` : ""}
-  ${failedSources.length ? `<div class="warn">部分榜单本次采集失败：${failedSources.map((s) => `${escapeHtml(s.label)}（${escapeHtml(s.error ?? "失败")}）`).join("；")}</div>` : ""}
+  ${failedSources.length ? `<div class="warn">部分榜单本次采集失败（共 ${failedSources.length} 个）：${failedSources.slice(0, 6).map((s) => `${escapeHtml(s.label)}（${escapeHtml(s.error ?? "失败")}）`).join("；")}${failedSources.length > 6 ? "…" : ""}</div>` : ""}
 
   <section id="summarySection" ${isCurrentSummary ? "" : 'style="display:none"'}>
     ${isCurrentSummary ? `
@@ -1288,7 +1846,7 @@ export function renderMarketRadarHtml(snapshot, summary = null) {
           </article>
         `).join("")}
       </div>
-      <div style="font-size:12px;color:#64748b;margin:18px 0 6px;">阅读感觉卡（${summary.feelCards.length} 张）</div>
+      <div style="font-size:12px;color:#64748b;margin:16px 0 6px;">阅读感觉卡（${summary.feelCards.length} 张）</div>
       <div class="insight-grid">
         ${summary.feelCards.map((c, idx) => `
           <article class="insight">
@@ -1304,7 +1862,7 @@ export function renderMarketRadarHtml(snapshot, summary = null) {
     </div>` : ""}
   </section>
 
-  ${succeededSources.length ? `<main class="boards" id="boards"></main>` : `<div class="empty">当前快照暂无可用榜单数据。</div>`}
+  ${succeededSources.length ? `<main id="boards"></main>` : `<div class="empty">当前快照暂无可用榜单数据。</div>`}
 </div>
 <div class="toast" id="toast">已复制到剪贴板</div>
 <div class="copy-modal-backdrop" id="copyModalBackdrop">
@@ -1319,8 +1877,18 @@ export function renderMarketRadarHtml(snapshot, summary = null) {
 <script>
 const DATA = ${safeJsonForScript(payload)};
 const PLATFORM_LABELS = ${safeJsonForScript(PLATFORM_LABELS)};
+const CHANNEL_LABELS = ${safeJsonForScript(FANQIE_CHANNEL_LABELS)};
+const BOARD_LABELS = ${safeJsonForScript(FANQIE_BOARD_LABELS)};
 const activePlatforms = new Set(DATA.sources.map((s) => s.platform));
+let activeChannel = "all";
+let activeBoard = "all";
+let activeCategory = "all";
+let activeTag = "all";
+let activeChip = "all";
+let sortMode = DATA.defaultView === "rollup" ? "read" : "rank";
+let viewMode = DATA.defaultView;
 const selectedIds = new Set(DATA.items.map((i) => i.id));
+const sourceById = new Map(DATA.sources.map((s) => [s.id, s]));
 
 function showToast(msg) {
   const el = document.getElementById("toast");
@@ -1365,15 +1933,39 @@ async function copyText(text, msg) {
   } catch {
     copied = false;
   }
-  if (copied) {
-    showToast(msg || "已复制到剪贴板");
-  } else {
-    openCopyFallback(text, msg);
-  }
+  if (copied) showToast(msg || "已复制到剪贴板");
+  else openCopyFallback(text, msg);
 }
 
-function visibleSources() {
-  return DATA.sources.filter((s) => s.status === "succeeded" && activePlatforms.has(s.platform));
+function parseWordNum(w) {
+  const m = String(w || "").match(/(\\d+(?:\\.\\d+)?)\\s*([万亿])?/);
+  if (!m) return 999999999;
+  const n = Number(m[1]);
+  if (m[2] === "亿") return n * 100000000;
+  if (m[2] === "万") return n * 10000;
+  return n;
+}
+
+function formatRead(item) {
+  if (item.readCount >= 100000000) return (item.readCount / 100000000).toFixed(1) + "亿 在读";
+  if (item.readCount >= 10000) return (item.readCount / 10000).toFixed(1).replace(/\\.0$/, "") + "万 在读";
+  if (item.readCount > 0) return item.readCount + " 在读";
+  return item.heatLabel || "";
+}
+
+function isGoldenTitle(title) {
+  const len = Array.from(String(title || "").trim()).length;
+  return len >= 13 && len <= 15;
+}
+
+function visibleSources(ignoreCategory) {
+  return DATA.sources.filter((s) => {
+    if (s.status !== "succeeded" || !activePlatforms.has(s.platform)) return false;
+    if (activeChannel !== "all" && s.channel !== activeChannel) return false;
+    if (activeBoard !== "all" && s.boardType !== activeBoard) return false;
+    if (!ignoreCategory && activeCategory !== "all" && s.category && s.category !== activeCategory) return false;
+    return true;
+  });
 }
 
 function currentQuery() {
@@ -1381,134 +1973,362 @@ function currentQuery() {
   return el ? el.value.trim().toLocaleLowerCase("zh-CN") : "";
 }
 
-function matchesQuery(item, q) {
+function baseScopedItems() {
+  const visIds = new Set(visibleSources(true).map((s) => s.id));
+  return DATA.items.filter((i) => visIds.has(i.sourceId));
+}
+
+function matchesFilters(item, q) {
+  if (activeCategory !== "all" && item.category !== activeCategory) return false;
+  if (activeTag !== "all" && !(item.tags || []).includes(activeTag)) return false;
+  if (activeChip === "goldenRead" && !(item.readCount >= 50000)) return false;
+  if (activeChip === "goldenTitle" && !isGoldenTitle(item.title)) return false;
+  if (activeChip === "isNew" && !item.isNew) return false;
+  if (activeChip === "rising" && !(item.rankDelta > 0)) return false;
+  if (activeChip === "serial" && item.status !== "连载中") return false;
   if (!q) return true;
-  const hay = [item.title, item.author, item.category, item.heatLabel].filter(Boolean).join(" ").toLocaleLowerCase("zh-CN");
+  const hay = [item.title, item.author, item.category, item.heatLabel, item.wordCount, item.status, ...(item.tags || [])].filter(Boolean).join(" ").toLocaleLowerCase("zh-CN");
   return hay.includes(q);
 }
 
-function visibleItemsForSource(srcId, q) {
-  return DATA.items.filter((i) => i.sourceId === srcId && matchesQuery(i, q));
+function sortItems(items) {
+  const arr = items.slice();
+  if (sortMode === "read") {
+    arr.sort((a, b) => (b.readCount || 0) - (a.readCount || 0) || a.rank - b.rank);
+  } else if (sortMode === "delta") {
+    arr.sort((a, b) => (Number(Boolean(b.isNew)) - Number(Boolean(a.isNew))) || ((b.rankDelta || -999) - (a.rankDelta || -999)) || (b.readCount || 0) - (a.readCount || 0));
+  } else if (sortMode === "word") {
+    arr.sort((a, b) => parseWordNum(a.wordCount) - parseWordNum(b.wordCount) || (b.readCount || 0) - (a.readCount || 0));
+  } else {
+    arr.sort((a, b) => a.rank - b.rank || (b.readCount || 0) - (a.readCount || 0));
+  }
+  return arr;
+}
+
+function dedupeByBook(items) {
+  const best = new Map();
+  for (const it of items) {
+    const k = it.sourceUrl || (it.platform + ":" + it.title);
+    const prev = best.get(k);
+    if (!prev || (it.readCount || -1) > (prev.readCount || -1) || ((it.readCount || -1) === (prev.readCount || -1) && it.rank < prev.rank)) {
+      best.set(k, it);
+    }
+  }
+  return [...best.values()];
+}
+
+function filteredItems(dedupe) {
+  const q = currentQuery();
+  const base = baseScopedItems().filter((i) => matchesFilters(i, q));
+  return sortItems(dedupe ? dedupeByBook(base) : base);
+}
+
+function renderKpis() {
+  const el = document.getElementById("kpiGrid");
+  if (!el) return;
+  const scoped = dedupeByBook(baseScopedItems());
+  const cats = new Set(scoped.map((i) => i.category).filter(Boolean));
+  const golden = scoped.filter((i) => i.readCount >= 50000);
+  const topBook = scoped.slice().sort((a, b) => (b.readCount || 0) - (a.readCount || 0))[0];
+  const gTitleCount = scoped.filter((i) => isGoldenTitle(i.title)).length;
+  const gTitlePct = scoped.length ? Math.round((gTitleCount / scoped.length) * 100) : 0;
+  const movers = scoped.filter((i) => i.isNew || i.rankDelta > 0);
+  const newOnly = scoped.filter((i) => i.isNew).length;
+  el.innerHTML = "";
+  const cards = [
+    { label: "当前扫描样本（去重）", val: String(scoped.length), sub: "覆盖 " + cats.size + " 个细分分类 / " + visibleSources(true).length + " 张子榜" },
+    { label: "5万+ 黄金在读", val: String(golden.length), sub: topBook && topBook.readCount ? ("最高 " + formatRead(topBook) + "《" + topBook.title.slice(0, 10) + "》") : "当前快照暂无数值在读" },
+    { label: "13–15 字黄金书名", val: gTitlePct + "%", sub: "命中 " + gTitleCount + " / " + scoped.length + " 本（番茄 15 字上限）" },
+    { label: "新上榜 / 排名飙升", val: String(movers.length), sub: "含今日新上榜 " + newOnly + " 本" },
+  ];
+  for (const c of cards) {
+    const box = document.createElement("div");
+    box.className = "kpi";
+    const l = document.createElement("div"); l.className = "kpi-label"; l.textContent = c.label;
+    const v = document.createElement("div"); v.className = "kpi-val"; v.textContent = c.val;
+    const s = document.createElement("div"); s.className = "kpi-sub"; s.textContent = c.sub;
+    box.append(l, v, s);
+    el.appendChild(box);
+  }
+}
+
+function renderCategoryPills() {
+  const row = document.getElementById("categoryRow");
+  const container = document.getElementById("categoryPills");
+  if (!row || !container) return;
+  const scoped = baseScopedItems();
+  const map = new Map();
+  for (const it of scoped) {
+    if (!it.category) continue;
+    const cur = map.get(it.category) || { count: 0, newCnt: 0 };
+    cur.count += 1;
+    if (it.isNew) cur.newCnt += 1;
+    map.set(it.category, cur);
+  }
+  if (map.size <= 1) {
+    row.style.display = "none";
+    return;
+  }
+  row.style.display = "flex";
+  container.innerHTML = "";
+  const allBtn = document.createElement("button");
+  allBtn.type = "button";
+  allBtn.className = "pill" + (activeCategory === "all" ? " active" : "");
+  allBtn.textContent = "全部分类 (" + map.size + ")";
+  allBtn.addEventListener("click", () => { activeCategory = "all"; renderAll(); });
+  container.appendChild(allBtn);
+  const sorted = [...map.entries()].sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0], "zh-CN"));
+  for (const [cat, info] of sorted) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pill" + (activeCategory === cat ? " active" : "");
+    btn.textContent = cat;
+    const cnt = document.createElement("span"); cnt.className = "cnt"; cnt.textContent = String(info.count);
+    btn.appendChild(cnt);
+    if (info.newCnt > 0) {
+      const plus = document.createElement("span"); plus.className = "plus"; plus.textContent = "+" + info.newCnt;
+      btn.appendChild(plus);
+    }
+    btn.addEventListener("click", () => { activeCategory = (activeCategory === cat ? "all" : cat); renderAll(); });
+    container.appendChild(btn);
+  }
+}
+
+function renderTagPills() {
+  const row = document.getElementById("tagRow");
+  const container = document.getElementById("tagPills");
+  if (!row || !container) return;
+  const counts = new Map();
+  for (const it of dedupeByBook(baseScopedItems())) {
+    for (const tag of (it.tags || [])) {
+      counts.set(tag, (counts.get(tag) || 0) + 1);
+    }
+  }
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh-CN")).slice(0, 18);
+  if (!top.length) {
+    row.style.display = "none";
+    return;
+  }
+  row.style.display = "flex";
+  container.innerHTML = "";
+  if (activeTag !== "all") {
+    const clr = document.createElement("button");
+    clr.type = "button";
+    clr.className = "pill";
+    clr.textContent = "清除热词";
+    clr.addEventListener("click", () => { activeTag = "all"; renderAll(); });
+    container.appendChild(clr);
+  }
+  for (const [tag, count] of top) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pill tag-pill" + (activeTag === tag ? " active" : "");
+    btn.textContent = tag;
+    const cnt = document.createElement("span"); cnt.className = "cnt"; cnt.textContent = String(count);
+    btn.appendChild(cnt);
+    btn.addEventListener("click", () => { activeTag = (activeTag === tag ? "all" : tag); renderAll(); });
+    container.appendChild(btn);
+  }
+}
+
+function buildRow(item, displayRank, src) {
+  const row = document.createElement("label");
+  row.className = "row";
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.checked = selectedIds.has(item.id);
+  cb.addEventListener("change", () => {
+    if (cb.checked) selectedIds.add(item.id);
+    else selectedIds.delete(item.id);
+    updateSummaryBar();
+  });
+  const rank = document.createElement("span");
+  rank.className = "rank";
+  const rMain = document.createElement("span");
+  rMain.textContent = "#" + displayRank;
+  rank.appendChild(rMain);
+  if (item.isNew) {
+    const d = document.createElement("span"); d.className = "delta-new"; d.textContent = "新";
+    rank.appendChild(d);
+  } else if (item.rankDelta > 0) {
+    const d = document.createElement("span"); d.className = "delta-up"; d.textContent = "↑" + item.rankDelta;
+    rank.appendChild(d);
+  } else if (item.rankDelta < 0) {
+    const d = document.createElement("span"); d.className = "delta-dn"; d.textContent = "↓" + Math.abs(item.rankDelta);
+    rank.appendChild(d);
+  }
+  const body = document.createElement("div");
+  const t = document.createElement("div"); t.className = "title"; t.textContent = item.title;
+  const meta = document.createElement("div"); meta.className = "meta";
+  meta.textContent = [item.author || "作者未公开", item.channel ? CHANNEL_LABELS[item.channel] : null, item.boardType ? BOARD_LABELS[item.boardType] : null, item.category, item.wordCount, item.status].filter(Boolean).join(" · ");
+  body.append(t, meta);
+  const badges = document.createElement("div"); badges.className = "badges";
+  if (item.readCount >= 50000) {
+    const b = document.createElement("span"); b.className = "badge hot"; b.textContent = "5万+推流"; badges.appendChild(b);
+  }
+  if (isGoldenTitle(item.title)) {
+    const b = document.createElement("span"); b.className = "badge gold"; b.textContent = "黄金13-15字"; badges.appendChild(b);
+  }
+  for (const tag of (item.tags || []).slice(0, 5)) {
+    const b = document.createElement("span"); b.className = "badge"; b.textContent = tag; badges.appendChild(b);
+  }
+  if (badges.childNodes.length) body.appendChild(badges);
+  const readCol = document.createElement("div");
+  readCol.className = "read-col";
+  readCol.textContent = formatRead(item);
+  const ext = document.createElement("a");
+  ext.className = "ext";
+  ext.href = item.sourceUrl || (src ? src.sourceUrl : "#");
+  ext.target = "_blank";
+  ext.rel = "noreferrer";
+  ext.title = "查看公开来源";
+  ext.textContent = "↗";
+  ext.addEventListener("click", (e) => e.stopPropagation());
+  row.append(cb, rank, body, readCol, ext);
+  return row;
 }
 
 function updateSummaryBar() {
-  const vis = new Set(visibleSources().map((s) => s.id));
-  const q = currentQuery();
-  const count = DATA.items.filter((i) => vis.has(i.sourceId) && matchesQuery(i, q) && selectedIds.has(i.id)).length;
-  document.getElementById("selectionNote").textContent = "已选 " + count + " 本作品，可在各榜单右上角全选或逐本调整。";
+  const shown = filteredItems(viewMode === "rollup");
+  const count = shown.filter((i) => selectedIds.has(i.id)).length;
+  const note = document.getElementById("selectionNote");
+  note.textContent = "当前视图 " + shown.length + " 本，已选 " + count + " 本" + (count > 60 ? "（建议先筛 5万+ 或分类以控 Token）" : "");
   const btn = document.getElementById("copyAnalysisBtn");
   btn.textContent = "✦ 复制 AI 分析指令 (" + count + " 本)";
   btn.disabled = count === 0;
 }
 
-function renderBoards() {
+function renderContent() {
   const container = document.getElementById("boards");
   if (!container) return;
   container.innerHTML = "";
   const q = currentQuery();
-  for (const src of visibleSources()) {
-    const items = visibleItemsForSource(src.id, q);
-    const allSelected = items.length > 0 && items.every((i) => selectedIds.has(i.id));
-    const card = document.createElement("section");
-    card.className = "board";
-    const head = document.createElement("div");
-    head.className = "board-head";
+  if (viewMode === "rollup") {
+    container.className = "";
+    const items = filteredItems(true);
+    const wrap = document.createElement("section"); wrap.className = "rollup-wrap";
+    const head = document.createElement("div"); head.className = "rollup-head";
     const info = document.createElement("div");
-    const h2 = document.createElement("h2");
-    h2.textContent = src.label;
-    const sm = document.createElement("small");
-    sm.textContent = q ? ("筛选命中 " + items.length + " 条公开上榜记录") : ("本次识别 " + items.length + " 条公开上榜记录（最多 30 条）");
+    info.textContent = "跨榜汇总（已去重）· 当前命中 " + items.length + " 本";
+    const allSel = items.length > 0 && items.every((i) => selectedIds.has(i.id));
+    const tgl = document.createElement("button"); tgl.type = "button"; tgl.className = "btn-ghost";
+    tgl.textContent = allSel ? "取消全选" : "全选本表";
+    tgl.addEventListener("click", () => {
+      for (const it of items) { if (allSel) selectedIds.delete(it.id); else selectedIds.add(it.id); }
+      renderContent(); updateSummaryBar();
+    });
+    head.append(info, tgl);
+    const list = document.createElement("div");
+    if (!items.length) {
+      const emp = document.createElement("div"); emp.className = "empty"; emp.textContent = "当前筛选条件下没有匹配作品。";
+      list.appendChild(emp);
+    } else {
+      items.forEach((it, idx) => list.appendChild(buildRow(it, idx + 1, sourceById.get(it.sourceId))));
+    }
+    wrap.append(head, list);
+    container.appendChild(wrap);
+    return;
+  }
+
+  container.className = "boards";
+  for (const src of visibleSources(false)) {
+    const items = sortItems(DATA.items.filter((i) => i.sourceId === src.id && matchesFilters(i, q)));
+    if (!items.length && (q || activeTag !== "all" || activeChip !== "all")) continue;
+    const allSelected = items.length > 0 && items.every((i) => selectedIds.has(i.id));
+    const card = document.createElement("section"); card.className = "board";
+    const head = document.createElement("div"); head.className = "board-head";
+    const info = document.createElement("div");
+    const h2 = document.createElement("h2"); h2.textContent = src.label;
+    const sm = document.createElement("small"); sm.textContent = "命中 " + items.length + " 条公开上榜记录";
     info.append(h2, sm);
-    const toggleBtn = document.createElement("button");
-    toggleBtn.type = "button";
-    toggleBtn.className = "btn-ghost";
+    const toggleBtn = document.createElement("button"); toggleBtn.type = "button"; toggleBtn.className = "btn-ghost";
     toggleBtn.textContent = allSelected ? "取消全选" : "全选";
     toggleBtn.addEventListener("click", () => {
-      for (const it of items) {
-        if (allSelected) selectedIds.delete(it.id);
-        else selectedIds.add(it.id);
-      }
-      renderBoards();
-      updateSummaryBar();
+      for (const it of items) { if (allSelected) selectedIds.delete(it.id); else selectedIds.add(it.id); }
+      renderContent(); updateSummaryBar();
     });
     head.append(info, toggleBtn);
-    const list = document.createElement("div");
-    list.className = "list";
-    for (const item of items) {
-      const row = document.createElement("label");
-      row.className = "row";
-      const cb = document.createElement("input");
-      cb.type = "checkbox";
-      cb.checked = selectedIds.has(item.id);
-      cb.addEventListener("change", () => {
-        if (cb.checked) selectedIds.add(item.id);
-        else selectedIds.delete(item.id);
-        updateSummaryBar();
-        const stillAll = items.every((i) => selectedIds.has(i.id));
-        toggleBtn.textContent = stillAll ? "取消全选" : "全选";
-      });
-      const rank = document.createElement("span");
-      rank.className = "rank";
-      rank.textContent = "#" + item.rank;
-      const body = document.createElement("div");
-      const t = document.createElement("div");
-      t.className = "title";
-      t.textContent = item.title;
-      const meta = document.createElement("div");
-      meta.className = "meta";
-      meta.textContent = [item.author || "作者未公开", item.category, item.heatLabel].filter(Boolean).join(" · ");
-      body.append(t, meta);
-      const ext = document.createElement("a");
-      ext.className = "ext";
-      ext.href = item.sourceUrl || src.sourceUrl;
-      ext.target = "_blank";
-      ext.rel = "noreferrer";
-      ext.title = "查看公开来源";
-      ext.textContent = "↗";
-      ext.addEventListener("click", (e) => e.stopPropagation());
-      row.append(cb, rank, body, ext);
-      list.appendChild(row);
-    }
+    const list = document.createElement("div"); list.className = "list";
+    for (const item of items) list.appendChild(buildRow(item, item.rank, src));
     card.append(head, list);
     container.appendChild(card);
   }
+}
+
+function renderAll() {
+  renderKpis();
+  renderCategoryPills();
+  renderTagPills();
+  renderContent();
+  updateSummaryBar();
+}
+
+const sortSel = document.getElementById("sortSelect");
+if (sortSel) {
+  sortSel.value = sortMode;
+  sortSel.addEventListener("change", () => { sortMode = sortSel.value; renderContent(); });
 }
 
 document.querySelectorAll("#platformPills .pill[data-platform]").forEach((pill) => {
   pill.addEventListener("click", () => {
     const p = pill.dataset.platform;
     if (activePlatforms.has(p)) {
-      if (activePlatforms.size > 1) {
-        activePlatforms.delete(p);
-      } else {
-        showToast("至少保留 1 个平台");
-        return;
-      }
-    } else {
-      activePlatforms.add(p);
-    }
+      if (activePlatforms.size > 1) activePlatforms.delete(p);
+      else { showToast("至少保留 1 个平台"); return; }
+    } else activePlatforms.add(p);
     pill.classList.toggle("active", activePlatforms.has(p));
-    renderBoards();
-    updateSummaryBar();
+    renderAll();
   });
 });
 
+document.querySelectorAll("#channelPills .pill[data-channel]").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    activeChannel = pill.dataset.channel;
+    activeCategory = "all";
+    activeTag = "all";
+    document.querySelectorAll("#channelPills .pill").forEach((b) => b.classList.toggle("active", b === pill));
+    renderAll();
+  });
+});
+
+document.querySelectorAll("#boardPills .pill[data-board]").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    activeBoard = pill.dataset.board;
+    document.querySelectorAll("#boardPills .pill").forEach((b) => b.classList.toggle("active", b === pill));
+    renderAll();
+  });
+});
+
+document.querySelectorAll("#quickChips .pill[data-chip]").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    activeChip = pill.dataset.chip;
+    document.querySelectorAll("#quickChips .pill").forEach((b) => b.classList.toggle("active", b === pill));
+    renderContent(); updateSummaryBar();
+  });
+});
+
+document.getElementById("viewRollupBtn").addEventListener("click", () => {
+  viewMode = "rollup";
+  document.getElementById("viewRollupBtn").classList.add("active");
+  document.getElementById("viewBoardsBtn").classList.remove("active");
+  renderContent(); updateSummaryBar();
+});
+
+document.getElementById("viewBoardsBtn").addEventListener("click", () => {
+  viewMode = "boards";
+  document.getElementById("viewBoardsBtn").classList.add("active");
+  document.getElementById("viewRollupBtn").classList.remove("active");
+  renderContent(); updateSummaryBar();
+});
+
 document.getElementById("selectAllVisibleBtn").addEventListener("click", () => {
-  const q = currentQuery();
-  for (const src of visibleSources()) {
-    for (const it of visibleItemsForSource(src.id, q)) selectedIds.add(it.id);
-  }
-  renderBoards();
-  updateSummaryBar();
+  for (const it of filteredItems(viewMode === "rollup")) selectedIds.add(it.id);
+  renderContent(); updateSummaryBar();
 });
 
 document.getElementById("clearAllVisibleBtn").addEventListener("click", () => {
-  const q = currentQuery();
-  for (const src of visibleSources()) {
-    for (const it of visibleItemsForSource(src.id, q)) selectedIds.delete(it.id);
-  }
-  renderBoards();
-  updateSummaryBar();
+  for (const it of filteredItems(viewMode === "rollup")) selectedIds.delete(it.id);
+  renderContent(); updateSummaryBar();
 });
 
 document.getElementById("copyModalCloseBtn").addEventListener("click", () => {
@@ -1520,23 +2340,20 @@ document.getElementById("copyModalBackdrop").addEventListener("click", (e) => {
 });
 
 document.getElementById("searchBox").addEventListener("input", () => {
-  renderBoards();
-  updateSummaryBar();
+  renderContent(); updateSummaryBar();
 });
 
 document.getElementById("copyRescanBtn").addEventListener("click", () => {
-  copyText("更新榜单：请执行 ani-novel-skill 的 market-scan，把最新公开榜单快照写入当前项目的市场雷达目录，并汇报各榜结果待我选择分析范围。", "已复制重新扫榜指令");
+  copyText("更新榜单：请执行 ani-market-radar 的 market-scan --html（覆盖番茄全频道分类子榜与起点、晋江），汇报各榜结果与趋势后待我选择分析范围。", "已复制重新扫榜指令");
 });
 
 document.getElementById("copyAnalysisBtn").addEventListener("click", () => {
-  const vis = new Set(visibleSources().map((s) => s.id));
-  const q = currentQuery();
-  const chosen = DATA.items.filter((i) => vis.has(i.sourceId) && matchesQuery(i, q) && selectedIds.has(i.id));
+  const chosen = filteredItems(viewMode === "rollup").filter((i) => selectedIds.has(i.id));
   const ids = chosen.map((i) => i.id).join(",");
   const text = [
-    "请基于以下我勾选的 " + chosen.length + " 本公开榜单作品（快照 " + DATA.capturedAt + "），执行 ani-novel-skill 的扫榜分析（输出 overview、2–4 个 genres 与恰好 4 张 feelCards 的严格 JSON，并注明不是成功保证、绝不模仿榜单作品）：",
+    "请基于以下我勾选的 " + chosen.length + " 本公开榜单作品（快照 " + DATA.capturedAt + "），执行 ani-market-radar 的扫榜分析（输出 overview、2–4 个 genres 与恰好 4 张 feelCards 的严格 JSON，并注明不是成功保证、绝不模仿榜单作品）：",
     "",
-    ...chosen.map((i) => "- [" + (PLATFORM_LABELS[i.platform] || i.platform) + "] #" + i.rank + " 《" + i.title + "》 / " + [i.author || "作者未公开", i.category, i.heatLabel].filter(Boolean).join(" · ")),
+    ...chosen.map((i) => "- [" + (PLATFORM_LABELS[i.platform] || i.platform) + (i.channel ? "·" + CHANNEL_LABELS[i.channel] : "") + "] #" + i.rank + " 《" + i.title + "》 / " + [i.author || "作者未公开", i.category, formatRead(i), i.wordCount, i.tags && i.tags.length ? "标签:" + i.tags.slice(0, 4).join("/") : null].filter(Boolean).join(" · ")),
     "",
     "CLI 复现筛选参数：--include-ids " + ids,
   ].join("\\n");
@@ -1554,8 +2371,7 @@ document.querySelectorAll("[data-seed-kind]").forEach((btn) => {
   });
 });
 
-renderBoards();
-updateSummaryBar();
+renderAll();
 </script>
 </body>
 </html>

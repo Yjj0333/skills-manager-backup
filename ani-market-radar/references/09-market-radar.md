@@ -15,18 +15,18 @@
    - `overview` 必须明确声明公开榜单信号**不是成功保证、仅供灵感参考**；禁止出现「必火 / 稳火 / 最优 / 爆款保证」等承诺。
    - 禁止建议续写、改写或模仿任何榜单作品；开书种子必须携带反模仿原创声明。
 
-## 二、内置 6 张公开榜单源（对齐 `ani-book-agent`）
+## 二、内置公开榜单源（番茄全 74 分类子榜 + 起点/晋江）
 
 | `sourceId` | 平台（`platform`） | 榜单名称 | 公开地址 | 特殊处理 |
 | --- | --- | --- | --- | --- |
-| `fanqie-reading` | `fanqie` | 番茄小说 · 阅读榜 | `https://fanqienovel.com/rank` | 检测私有区字体混淆（`\uE000-\uF8FF`）并自动拉取公开详情页修复书名/作者 |
-| `fanqie-new` | `fanqie` | 番茄小说 · 新书榜 | `https://fanqienovel.com/rank/1_1` | 同上（单批并发 4，无法修复的乱码条自动剔除） |
+| `fanqie-{gender}-{type}-{catId}` | `fanqie` | 番茄男/女频 × 新书/阅读 × 全 37 细分分类（共 **74 张子榜 ≈ 740 本**） | `https://fanqienovel.com/rank` 自动发现 `/rank/{0\|1}_{1\|2}_{catId}` | 并发 4 + 批次间隔 120ms + `book-cache.json` 7 天去重缓存（遇全源失败自动保留旧快照不覆盖）；拉取详情页非混淆书名、作者、字数、连载状态与公开标签（`在读` 数值直采），禁抓正文；`--fanqie-scope quick` 可退回旧版 2 榜 20 本 |
+| `fanqie-reading` / `fanqie-new` | `fanqie` | 旧版兼容单类默认榜 | `https://fanqienovel.com/rank`、`/rank/1_1` | 显式 `--sources` 或 `--fanqie-scope quick` 时使用 |
 | `qidian-new` | `qidian` | 起点中文网 · 新书榜 | `https://m.qidian.com/rank/` | 严格匹配 `新书榜第N位`，防止混入其他榜单 |
 | `qidian-hot` | `qidian` | 起点中文网 · 畅销榜 | `https://m.qidian.com/rank/hotsales/` | 严格匹配 `畅销榜第N位` |
 | `jinjiang-monthly` | `jinjiang` | 晋江文学城 · 月度榜 | `https://m.jjwxc.net/rank/naturalmore/5` | `gb18030` 解码；作者未公开时留空并在展示层标注「作者未公开」 |
 | `jinjiang-new-author` | `jinjiang` | 晋江文学城 · 新晋作者榜 | `https://m.jjwxc.net/rank/naturalmore/29` | 同上 |
 
-> 说明：排名只在对应榜单内有效，每榜默认最多识别 30 条去重记录。个别榜单故障不会丢弃成功源，失败原因会如实保存在 `sources[]` 中。
+> 说明：排名只在对应子榜内有效；个别子榜故障不会丢弃成功源，失败原因会如实保存在 `sources[]` 中。番茄 74 子榜详情缓存存于 `<radarRoot>/book-cache.json`，二次日常扫榜仅拉取新上榜书目，耗时仅数秒。
 
 ## 三、项目目录定位与自适应落盘规则
 
@@ -57,13 +57,20 @@ CLI `resolveMarketPaths(<dir>)` 自动判断 5 种落盘模式（且已从小说
 
 当作者说「更新榜单」「重新扫榜」「扫一下番茄/起点/晋江榜单」时：
 
-1. **立即联网扫榜并写入项目**（同时生成交互选书 HTML）：
+1. **立即联网扫榜并写入项目**（同时生成交互选书 HTML，默认覆盖番茄全 74 分类子榜 + 起点/晋江）：
    ```bash
+   # 全量扫榜（番茄男/女频 37 类 × 新书/阅读 = 74 子榜 ≈ 740 本 + 起点 + 晋江）
    node <skill_dir>/scripts/market_cli.mjs market-scan <project-dir> --html
-   # 如作者指定了平台或榜单，追加过滤：
-   node <skill_dir>/scripts/market_cli.mjs market-scan <project-dir> --platforms fanqie,jinjiang --html
+
+   # 按频道/榜单/分类定向加速（如仅扫番茄女频新书 18 类 ≈ 180 本）
+   node <skill_dir>/scripts/market_cli.mjs market-scan <project-dir> --platforms fanqie --fanqie-channel female --fanqie-boards new --html
+   node <skill_dir>/scripts/market_cli.mjs market-scan <project-dir> --platforms fanqie --fanqie-categories 玄幻言情,现言脑洞,豪门总裁 --html
+
+   # 轻量兼容模式（旧版番茄默认 2 榜 20 本） / 强制刷新详情缓存
+   node <skill_dir>/scripts/market_cli.mjs market-scan <project-dir> --fanqie-scope quick --html
+   node <skill_dir>/scripts/market_cli.mjs market-scan <project-dir> --refresh-cache --html
    ```
-   - CLI 会自动将旧快照与旧分析归档进 `history/<timestamp>/`，保证时间戳单调递增，并计算 `diffFromPrevious`（新上榜 / 下榜数量与前 10 条新上榜书名）。
+   - CLI 会自动将旧快照与旧分析归档进 `history/<timestamp>/`，保证时间戳单调递增，计算 `diffFromPrevious`（新上榜/下榜/`rankDelta`/飙升榜），并输出 `trends`（5万+黄金在读、13–15字黄金书名占比、活跃赛道与高频卖点热词 Top 20）。
    - 若此前已有分析报告，刷新后 `summaryCurrent` 自动变为 `false`，且交互 HTML 顶部会出现「榜单已更新，请重新勾选并开始 AI 分析」提示条。
 2. **向作者汇报阶段一结果**（清晰、紧凑、可直接点选）：
    - **项目落盘位置**：列出写入的快照 Markdown、交互 HTML（`热门题材雷达.html` / `market-radar.html`）与 YAML 路径。
@@ -91,8 +98,12 @@ CLI `resolveMarketPaths(<dir>)` 自动判断 5 种落盘模式（且已从小说
 # 全选（默认每榜最多 30 条，对齐截图逐本全选体验）
 node <skill_dir>/scripts/market_cli.mjs market-context <project-dir>
 
-# 均衡模式（严格复刻 ani-book-agent：多榜每榜 Top 10，单榜 Top 30）
+# 均衡模式（<=6 榜每榜 Top 10；7–24 榜每榜 Top 3；>24 榜每榜 Top 2，控制分析 Token）
 node <skill_dir>/scripts/market_cli.mjs market-context <project-dir> --preset balanced
+
+# 按频道 / 榜单 / 5万+黄金在读 / 热词标签 / 13–15字黄金书名 / 排序筛选并跨榜去重
+node <skill_dir>/scripts/market_cli.mjs market-context <project-dir> --channel female --board new --min-read-count 50000 --sort read --dedupe-books
+node <skill_dir>/scripts/market_cli.mjs market-context <project-dir> --tag 系统,重生 --golden-title --sort delta
 
 # 按平台 / 榜单 / 关键词 / 分类 / 逐本 ID 精确筛选
 node <skill_dir>/scripts/market_cli.mjs market-context <project-dir> --platforms fanqie,jinjiang
