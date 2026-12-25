@@ -499,7 +499,7 @@ export async function autoStart(novelDir, opts = {}, deps = {}) {
     policy: run.policy,
     cursor: run.cursor,
     runFile: `${AUTORUN_DIR_REL}/volume-${pad3(run.volume)}.yaml`,
-    hint: `运行 auto-volume next ${novelDir} 获取当前动作；每章按 next → Writer/Critic → submit 循环。`,
+    hint: `运行 auto-volume next ${novelDir} 获取当前动作；有子智能体能力时，默认每 ${reviewEvery} 章派 1 个批次写手子智能体串行写完本批并提交（严禁并行写章，也不每章另派子智能体），到 review 节点再另派 1 个独立只读 Critic 子智能体盲审；无子智能体环境自动回退主智能体逐章循环。`,
   };
 }
 
@@ -705,6 +705,14 @@ async function evaluateNext(novelDir, state, layout, run, { persist = true } = {
 
   const attempting = Number(run.cursor.attempt ?? 0) > 0;
   const finalChapter = planned[total - 1];
+  const reviewEvery = Number(run.policy.reviewEvery ?? DEFAULT_REVIEW_EVERY);
+  const batchStartIdx = reviewEvery > 0 ? Math.floor(completed / reviewEvery) * reviewEvery : 0;
+  const batchEndIdx = reviewEvery > 0 ? Math.min(total - 1, batchStartIdx + reviewEvery - 1) : total - 1;
+  const batchRange = {
+    from: planned[batchStartIdx],
+    to: planned[batchEndIdx],
+    remainingInBatch: batchEndIdx - completed + 1,
+  };
   return {
     ...base,
     action: attempting ? "repair" : "write",
@@ -713,13 +721,14 @@ async function evaluateNext(novelDir, state, layout, run, { persist = true } = {
     maxRepair: Number(run.policy.maxRepair ?? DEFAULT_MAX_REPAIR),
     totalChapters: total,
     completedChapters: completed,
+    batchRange,
     isFinalChapterOfVolume: cursorChapter === finalChapter,
     lastIssues: attempting ? run.lastIssues : [],
     lastRepairInstructions: attempting ? (run.lastRepairInstructions ?? []) : [],
     shortTitleRule: `短标题（不含“第N章”前缀）${FANQIE_TITLE.min}–${FANQIE_TITLE.targetMax} 字，硬上限 ${FANQIE_TITLE.hardMax} 字；非全书终章禁 ${FORBIDDEN_ENDING_MARKERS.join("/")}；文件名/首行/对照表三处一致。`,
     overlapWindow: run.policy.overlapWindow,
     styleGate: `正文 ${CHAPTER_LENGTH.hardMin}–${CHAPTER_LENGTH.hardMax} 字（目标 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax}），check-style warnings 必须清零，破折号单章 ${DASH_LIMIT.perChapter} 处。`,
-    hint: `默认由主智能体直接写 draft.md 并显式切换独立验收轮次产 critic.json（无需每章派子智能体；子智能体仅在每 ${run.policy.reviewEvery ?? DEFAULT_REVIEW_EVERY} 章/卷末 review 节点或显式开启 --verify-high 时调用），再运行 auto-volume submit <novel-dir> --draft <draft.md> --critic <critic.json> --short-title "<短标题>"。`,
+    hint: `默认模式：由 1 个批次写手子智能体串行写完第 ${batchRange.from}–${batchRange.to} 章（每批最多 ${reviewEvery} 章，严禁并行写章，无需每章派子智能体；每章内写 draft.md 并显式切换独立验收轮次产 critic.json 后 submit）；到 review 节点写手退出，另派 1 个独立只读 Critic 子智能体盲审。无子智能体环境自动回退主智能体逐章直写。`,
   };
 }
 
@@ -1445,7 +1454,7 @@ export async function autoReview(novelDir, opts = {}, deps = {}) {
   await writeRun(novelDir, run);
 
   const contextRefreshHint = scope === "batch"
-    ? `已完成第 ${from}–${to} 章批次复审，建议先执行 /compact 或开新对话再跑下一批（磁盘状态机与 assemble-context 无缝衔接），也可直接继续。`
+    ? `已完成第 ${from}–${to} 章批次复审；默认模式直接新派下一批写手子智能体接力（自带全新干净上下文）；若在主会话直写模式，建议先执行 /compact 或开新对话再跑下一批（磁盘状态机与 assemble-context 无缝衔接）。`
     : null;
 
   return {
@@ -1464,7 +1473,7 @@ export async function autoReview(novelDir, opts = {}, deps = {}) {
     ...(contextRefreshHint ? { contextRefreshHint } : {}),
     message: scope === "volume"
       ? "卷末复审通过；下一步运行 auto-volume close。"
-      : "批次复审通过；继续运行 auto-volume next 写下一章（建议先 /compact 或新开对话刷新主会话上下文）。",
+      : "批次复审通过；继续运行 auto-volume next 派下一批写手子智能体接力（主会话直写模式建议先 /compact 或新开对话）。",
   };
 }
 

@@ -1,6 +1,6 @@
 # 11. 整卷全自动流水线（auto-volume）
 
-> 目标：作者确认当前卷计划与张力曲线后，由主智能体循环调用 `auto-volume next` 逐章写稿、预检与同会话独立验收提交；**默认不每章派子智能体**，仅在每 `reviewEvery` 章（默认 **10 章**）节点复审与卷末复审时派发独立只读 Critic 子智能体（避免无谓消耗 Token）。能否提交、复审、收卷完全由 CLI 确定性状态机判定。适用于 `scope: long` 的分卷长篇；`scope: short` 无分卷，仍走原单篇路径。
+> 目标：作者确认当前卷计划与张力曲线后，由确定性状态机托管整卷写作与验收。具备子智能体能力时，**默认采用「每 `reviewEvery` 章（默认 10 章）1 个批次写手子智能体串行接力 + 1 个独立只读 Critic 子智能体盲审」模式**（每 10 章仅 2 次子智能体，绝不每章派活、绝不并行写章；主会话保持总控台干净，只汇报精简批次战报与阻断项）；不支持子智能体的环境自动回退为主智能体逐章直写。能否提交、复审、收卷完全由 CLI 确定性状态机判定。适用于 `scope: long` 的分卷长篇；`scope: short` 无分卷，仍走原单篇路径。
 
 ## 一、边界（什么自动、什么绝不自动）
 
@@ -26,22 +26,28 @@
 
 所有写命令自动持有 `.ani-novel/autorun/.lock`（超过 10 分钟的锁视为过期可回收）；并发冲突返回 `AUTO_VOLUME_LOCKED`。
 
-## 三、编排循环（主智能体逐章直写，每 10 章/卷末派子智能体复审）
+## 三、编排循环（默认：每 10 章 1 写手子智能体接力 + 1 只读审稿子智能体）
 
 ```text
+主会话（总控台，不灌长正文，只做调度与战报汇总）:
 loop:
   R = auto-volume next <novel-dir>
   switch R.action:
     case "write" | "repair":
-      # 默认不每章派子智能体，避免浪费 Token
-      主智能体：读取 assemble-context --chapter N --role writer（repair 时附 R.lastIssues / lastRepairInstructions）→ 产出 draft.md 与 12–16 字短标题
-      主智能体显式切换独立验收轮次（仅依据 assemble-context --role critic 与预检结果）→ 产出 critic.json（verdict / continuityDelta / actualTension / issues）
-      auto-volume submit <novel-dir> --draft draft.md --critic critic.json --short-title "<短标题>"
-        失败（退出码 2）：按返回的 code / lastIssues 重新走 write/repair（次数由状态机限制）
+      # 默认模式（每 10 章仅派 1 个写手子智能体，绝不每章派活、绝不并行写章）：
+      主会话派发 1 个可写「批次写手子智能体」承接 R.batchRange.from–R.batchRange.to 串行写作：
+        子智能体内部逐章串行循环：
+          1. auto-volume next → assemble-context --chapter N --role writer（repair 附 R.lastIssues / lastRepairInstructions）→ 产出 draft.md 与 12–16 字短标题
+          2. 显式切换冷眼独立验收轮次（仅依据 assemble-context --role critic 与预检结果）→ 产出 critic.json
+          3. auto-volume submit <novel-dir> --draft draft.md --critic critic.json --short-title "<短标题>"
+             失败（退出码 2）：按返回 code / lastIssues 原地修稿重提（次数受 maxRepair 状态机限制）
+          4. 若 next 返回 review / close / paused / blocked / awaiting_author，或命中重大决策红线 → 立即退出并向主会话汇报批次摘要
+      # 无子智能体环境：自动回退由主智能体执行上述串行循环
     case "review":
-      # 每 10 章（reviewEvery）与卷末节点：此时才派发独立只读 Critic 子智能体按 05 清单分批审查
-      独立只读 Critic 子智能体：分批审查 R.from–R.to 章并核验证据 → 产出 review.json
+      # 写审彻底物理隔离：批次写手已退出，另派 1 个无写权限的「独立只读 Critic 子智能体」盲审
+      独立只读 Critic 子智能体：按 05 清单分批审查 R.from–R.to 章并核验证据 → 产出 review.json
       auto-volume review <novel-dir> --scope <R.scope> --from <R.from> --to <R.to> --report review.json
+      # 主会话向作者输出一屏批次战报（完成章号、字数达标、Critic 结论、自动返修记录）
     case "upload":
       auto-volume upload <novel-dir> --short-title "<短标题>"
     case "close":
@@ -50,7 +56,11 @@ loop:
       停止循环，向作者汇报 R 的 pausedReason / lastIssues / reportPath
 ```
 
-- **角色与子智能体边界**：日常每章 `write/repair` 由主智能体分两轮完成（写作轮产出 draft.md 与短标题；独立验收轮产 critic.json，两者输出都不替代 CLI 门禁），**无需每章开子智能体**。仅在 **`review` 节点（默认每 10 章及卷末）**派发无主对话历史的独立只读 Critic 子智能体做跨章体检；只有作者显式要求单章隔离或开启 `--verify-high` 时才按需加派子智能体。
+- **默认子智能体分工与三条硬护栏**：
+  1. **每 10 章固定 2 次子智能体（1 写 + 1 审），严禁并行写章、严禁每章派活**：每批 `reviewEvery` 章（默认 10 章）由 1 个**批次写手子智能体**严格串行推进，写完即退出；下一批新开写手子智能体天然自带满血干净上下文，主会话不堆正文。
+  2. **遇红线立刻停手回报主会话**：批次写手子智能体遇到 `blocked`（如 `MAX_REPAIR_EXCEEDED` / `CRITIC_REPLAN` / `PLAN_CHANGED`）、连续修稿仍未过门禁、或本章涉及**主要角色死亡 / 核心 CP 确立或反转 / 结局重大走向**时，必须立即停手回传主会话交作者拍板，严禁擅自硬写完本批剩余章节。
+  3. **写审彻底物理隔离 + 开篇黄金三章保险**：绝不让写完这 10 章的写手子智能体自己复审，必须另派独立只读 Critic 子智能体盲审；新书刚提交第 1–3 章时，建议先由独立只读子智能体跑一次 `golden3-audit` 定调体检，通过后再放开 10 章批次托管连跑（特别适合不逐章阅读正文的托管流作者）。单智能体环境自动回退为主智能体直写 + 批次通过后 `/compact`。
+  - 只有作者显式要求单章隔离或开启 `--verify-high` 二审时，才在单章层面加派只读 Verifier 子智能体。
 - **单章最多重写**：`maxRepair` 默认 2（首次草稿 + 最多 2 次重写），`submit` 失败会累计 `cursor.attempt`；超过上限立即 `blocked`（`MAX_REPAIR_EXCEEDED`），保留稳定章节不落盘。
 - **P0 定向修复交接**：`next` 返回 `action:"repair"` 时除 `lastIssues` 外还返回 `lastRepairInstructions`（来自 `check-style`/`check-overlap`/字数门禁的编号指令，已由 `auto-volume submit` 写入运行记录）。Writer 可用 `novel_cli build-prompt <novel-dir> --role writer --task repair|expand|trim --chapter N --draft <draft> --repairs <repair-instructions.json>` 生成定向修复提示词；`commit-chapter` 会自动 `clean-draft` 并重跑全部门禁。`repairInstructions` 只是可执行修法，不替代 Critic 验收，也不改变 `maxRepair`/状态机阻断规则。
 - **P1 有限二审**：`--verify-high` 开启后，若 Critic 非 accepted 或 issues 含 critical/high：`submit` 未带 `--verify <verifier.json>` 会抛 `VERIFIER_REQUIRED`（**不增加 `cursor.attempt`、不落盘**）；主智能体用 `build-prompt --role verifier --task verify --chapter N --draft <draft> --issues <critic-issues.json>` 生成只读 Verifier 提示词给独立子智能体，产出 `{id, verdict: confirmed|dismissed, reason, minimalFix}` JSON，再带 `--verify` 重新 submit。合并规则：每个 critical/high 必须有裁决且覆盖 ≥ceil(50%)；未单列的非 high 保守按 confirmed；全部 dismissed 且 Critic 有 `continuityDelta/actualTension` 时可将 `repair/replan` 覆盖为 `accepted`；原 accepted 但确认 high/critical 时降级为 `repair`（critical→`replan`）；覆盖不足抛 `VERIFIER_COVERAGE_INSUFFICIENT`。合并后的 critic 写入 `.ani-novel/autorun/merged-critic-chNNN.json` 供 `commit-chapter` 使用；成功提交后章记录/返回值带 `verification` 摘要，`repairs` 不增加。二审不替代作者抽检或原 `maxRepair`。
@@ -69,7 +79,7 @@ loop:
 - **证据核验（强制）**：每条 `excerpt` 必须能在对应 `path` 文件正文中定位（忽略空白与标点差异），否则该条被剔除并记入报告的 `droppedFindings`，**不计入阻断判定**。`severity` 非法、缺 `path/excerpt`、文件不存在、路径越出作品目录同样剔除。
 - **判定与处置**：
   - 存在 `critical` 或 `high` → `passed: false`，运行立即 `blocked`（`REVIEW_BLOCKED`），复审记录与阻断清单写入运行文件，等作者处理；作者处理后可再次回写同范围复审报告（允许在 `blocked + REVIEW_BLOCKED` 状态下调用 `review`）。
-  - 仅 `medium/low` 或没有问题 → `passed: true`，批次复审后继续 `write`（CLI 会附非阻断 `contextRefreshHint`，建议此时执行 `/compact` 或开新对话再跑下一批，靠磁盘状态机与 `assemble-context` 无缝衔接，也可直接继续），卷末复审后下一步为 `close`。
+  - 仅 `medium/low` 或没有问题 → `passed: true`，批次复审后继续 `write`（默认模式直接新派下一批写手子智能体接力；CLI 同时附非阻断 `contextRefreshHint`，主会话直写模式可借机 `/compact` 或开新对话刷新上下文），卷末复审后下一步为 `close`。
 - **失效规则**：报告保存所审章节的 `chapterHashes`（内部正文 sha256）。若章节之后被改动，该复审记录自动失效，`next` 会重新要求同一范围复审。
 - **审查内容**：按 `05` 的跨章项目审查清单与 `10` 的《投稿前必查》9 条 + 职场类专项执行；机检部分由编排者先跑 `audit-upload`、`stats` 等并将结论纳入 findings。报告副本写入 `04_资料与审查/reviews/auto-volN-chA-B.json` 与 `.md`。
 
