@@ -40,6 +40,8 @@ node <skill_dir>/scripts/deconstruct_cli.mjs split-reference <source-file> --out
 
 ### 第 2 步：逐章批次提取（≤18,000 字/批）
 
+> **子智能体保护主上下文**：具备子智能体能力时，优先将 `batches.yaml` 的每个 ≤18,000 字原文批次交给**只读子智能体**吃料并压缩输出结构化 JSON，主对话只接收摘要与落盘路径，避免几十万字参考书撑爆主会话上下文。
+
 按 `batches.yaml` 逐批阅读原文，每章输出结构化事实：
 - `chapterId`、`title`、`summary`
 - `scenes`：数组，每项含 `goal`、`resistance`、`turn`、`outcome`
