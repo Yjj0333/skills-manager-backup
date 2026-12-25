@@ -546,6 +546,7 @@ async function computePendingReview(novelDir, layout, run, { planned, currentHas
         from,
         to,
         reason: `已完成 ${completed}/${total} 章，达到每 ${reviewEvery} 章节点复审`,
+        hint: `在此每 ${reviewEvery} 章节点派发独立只读 Critic 子智能体分批审查 ${from}–${to} 章并核验证据，产出 report.json 后回写。`,
         command: `auto-volume review <novel-dir> --scope batch --from ${from} --to ${to} --report <report.json>`,
       };
     }
@@ -562,6 +563,7 @@ async function computePendingReview(novelDir, layout, run, { planned, currentHas
         from,
         to,
         reason: "本卷全部章节已提交，进入卷末复审",
+        hint: `在卷末节点派发独立只读 Critic 子智能体分批复审 ${from}–${to} 章并核验证据，产出 report.json 后回写。`,
         command: `auto-volume review <novel-dir> --scope volume --from ${from} --to ${to} --report <report.json>`,
       };
     }
@@ -717,7 +719,7 @@ async function evaluateNext(novelDir, state, layout, run, { persist = true } = {
     shortTitleRule: `短标题（不含“第N章”前缀）${FANQIE_TITLE.min}–${FANQIE_TITLE.targetMax} 字，硬上限 ${FANQIE_TITLE.hardMax} 字；非全书终章禁 ${FORBIDDEN_ENDING_MARKERS.join("/")}；文件名/首行/对照表三处一致。`,
     overlapWindow: run.policy.overlapWindow,
     styleGate: `正文 ${CHAPTER_LENGTH.hardMin}–${CHAPTER_LENGTH.hardMax} 字（目标 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax}），check-style warnings 必须清零，破折号单章 ${DASH_LIMIT.perChapter} 处。`,
-    hint: `Writer 与 Critic 各自用全新上下文；产物分别写入 draft.md 与 critic.json，再运行 auto-volume submit <novel-dir> --draft <draft.md> --critic <critic.json> --short-title "<短标题>"。`,
+    hint: `默认由主智能体直接写 draft.md 并显式切换独立验收轮次产 critic.json（无需每章派子智能体；子智能体仅在每 ${run.policy.reviewEvery ?? DEFAULT_REVIEW_EVERY} 章/卷末 review 节点或显式开启 --verify-high 时调用），再运行 auto-volume submit <novel-dir> --draft <draft.md> --critic <critic.json> --short-title "<短标题>"。`,
   };
 }
 
@@ -1442,6 +1444,10 @@ export async function autoReview(novelDir, opts = {}, deps = {}) {
   run.lastReview = { scope, from, to, passed, counts, reportPath: jsonRel };
   await writeRun(novelDir, run);
 
+  const contextRefreshHint = scope === "batch"
+    ? `已完成第 ${from}–${to} 章批次复审，建议先执行 /compact 或开新对话再跑下一批（磁盘状态机与 assemble-context 无缝衔接），也可直接继续。`
+    : null;
+
   return {
     ok: true,
     passed: true,
@@ -1455,9 +1461,10 @@ export async function autoReview(novelDir, opts = {}, deps = {}) {
     verifiedFindings: verified.length,
     reportPath: jsonRel,
     reportMdPath: mdRel,
+    ...(contextRefreshHint ? { contextRefreshHint } : {}),
     message: scope === "volume"
       ? "卷末复审通过；下一步运行 auto-volume close。"
-      : "批次复审通过；继续运行 auto-volume next 写下一章。",
+      : "批次复审通过；继续运行 auto-volume next 写下一章（建议先 /compact 或新开对话刷新主会话上下文）。",
   };
 }
 

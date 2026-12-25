@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "szkocot/andrej-karpathy-skills/karpathy-guidelines",
     "subpath": "skills\\karpathy-guidelines",
-    "branch": null
+    "branch": null,
+    "revision": "64723a49ea6117894304eb491f0d32a60570bf45"
   }
 }

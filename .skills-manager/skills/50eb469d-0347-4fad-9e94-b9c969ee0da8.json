@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/Yjj0333/ai-project-toolkit/tree/main/skills/ai-architect-orchestrator",
     "subpath": "skills/ai-architect-orchestrator",
-    "branch": "main"
+    "branch": "main",
+    "revision": "dc997bba1384bf870bca48278267b3705f4608d7"
   }
 }

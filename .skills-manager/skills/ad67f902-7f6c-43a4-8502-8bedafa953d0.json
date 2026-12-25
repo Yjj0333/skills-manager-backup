@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/Vincentwei1021/video-shotcraft",
     "subpath": null,
-    "branch": null
+    "branch": null,
+    "revision": "ab34074c46f78e9bce3ea8455203d5c684f136eb"
   }
 }

@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "http://github.com/Vincentwei1021/anything2explainer",
     "subpath": null,
-    "branch": null
+    "branch": null,
+    "revision": "107d6dc8d94584129e8c3c6fb2ae57b88d959ae9"
   }
 }

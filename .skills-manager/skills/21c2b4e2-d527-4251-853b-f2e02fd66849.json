@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/Imbad0202/academic-research-skills-codex/tree/main/plugins/ars-codex/skills/academic-research-suite",
     "subpath": "plugins/ars-codex/skills/academic-research-suite",
-    "branch": "main"
+    "branch": "main",
+    "revision": "39d047c8d671970c560029b7a4c8b69b75efc1ea"
   }
 }

@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/google-labs-code/stitch-skills/tree/main/plugins/stitch-design/skills/generate-design",
     "subpath": "plugins/stitch-design/skills/generate-design",
-    "branch": "main"
+    "branch": "main",
+    "revision": "5f0a59a4b58fd4e1eac60b95447bfb8005412902"
   }
 }

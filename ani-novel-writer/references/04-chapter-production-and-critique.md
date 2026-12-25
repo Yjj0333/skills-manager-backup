@@ -116,8 +116,8 @@ node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role criti
 
 ### 1. 隔离执行与前置确定性检查
 
-- **多智能体环境**：优先派发**只读、无聊天历史**的独立子智能体担任 Critic，仅传入九层权威上下文、待验收正文草稿、以及下方两项 CLI 预检结果，要求输出符合 [07-file-contracts-and-schemas.md](./07-file-contracts-and-schemas.md) 的 Critic JSON。
-- **单智能体 / 纯对话环境**：写完后显式切换为冷眼独立验收视角，按相同清单逐项举证。
+- **默认执行（节省 Token）**：日常单章写完后，由当前智能体**显式切换为冷眼独立验收视角**，只依据九层权威上下文、待验收草稿与下方 CLI 预检结果逐项举证，输出符合 [07-file-contracts-and-schemas.md](./07-file-contracts-and-schemas.md) 的 Critic JSON（**不要每章都派子智能体**）。
+- **何时派子智能体**：默认只在 **每 10 章批次复审 / 卷末复审**（含 `auto-volume` 的 `review` 节点），或作者明确要求单章隔离 / 启用 `--verify-high` 二审时，才派发**只读、无聊天历史**的独立子智能体。
 - **完整模式前置预检**：
   ```bash
   node <skill_dir>/scripts/novel_cli.mjs check-overlap <prev-chapter-path> <draft-path>

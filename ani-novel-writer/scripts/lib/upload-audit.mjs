@@ -261,11 +261,6 @@ export async function auditFanqieUpload(novelDir, options = {}) {
   return {
     ok: true,
     passed: issues.length === 0,
-    gateType: "mechanical_redline_and_upload_only",
-    gateScope: ["upload_format", "file_completeness", "dash_and_punctuation", "banned_words", "style_heuristics"],
-    semanticReviewRequired: true,
-    notAFinalReview: true,
-    note: "本报告只覆盖机械红线/上传格式自检，不是全卷终审，也不能替代 05 的跨章语义审查。必须另行完成独立只读 Critic 分批审查、findings 证据核验（verify-evidence）与作者抽检，才能声称终审/全卷复审通过。",
     platformRulesVersion: PLATFORM_RULES_VERSION,
     uploadDir,
     chapterCount: parsed.length,

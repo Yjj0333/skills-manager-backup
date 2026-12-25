@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/Leonxlnx/imagegen-skills/tree/main/skills/brandkit",
     "subpath": "skills/brandkit",
-    "branch": "main"
+    "branch": "main",
+    "revision": "beb16b0d0f4dae9a6f5cb04ea41e97b93a54ab8e"
   }
 }

@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/firecrawl/skills/tree/main/skills/build/firecrawl-build-search",
     "subpath": "skills/build/firecrawl-build-search",
-    "branch": "main"
+    "branch": "main",
+    "revision": "23342ebb7fd28a3b51148733875da66dab093c15"
   }
 }

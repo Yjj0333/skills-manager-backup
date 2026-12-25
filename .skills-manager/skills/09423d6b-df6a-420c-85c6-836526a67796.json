@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/frankzch/ai-news-skill",
     "subpath": null,
-    "branch": null
+    "branch": null,
+    "revision": "cb3780b4e2a778c312bc5522f9c99be3fa66fa89"
   }
 }

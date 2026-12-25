@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/Vincentwei1021/video-talkcraft",
     "subpath": null,
-    "branch": null
+    "branch": null,
+    "revision": "0ff1699cdf63a4936cc816192771ba11c37a1c61"
   }
 }

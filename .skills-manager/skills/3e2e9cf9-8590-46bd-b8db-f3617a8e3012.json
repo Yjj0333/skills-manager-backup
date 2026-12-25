@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/pbakaus/impeccable.git",
     "subpath": ".agent/skills/impeccable",
-    "branch": null
+    "branch": null,
+    "revision": "dfc1d237aa85aace4f0a0b5d3dfd14a41626803a"
   }
 }

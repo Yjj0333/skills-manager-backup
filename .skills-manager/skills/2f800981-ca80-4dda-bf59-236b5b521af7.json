@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/OUBIGFA/De-AI-Prompt-Enhancer-Writer-Booster-SKILL",
     "subpath": ".backup/humanizer-zh",
-    "branch": null
+    "branch": null,
+    "revision": "962f9ae2895eb0a4b4b63388b1a2e67d2364bb36"
   }
 }

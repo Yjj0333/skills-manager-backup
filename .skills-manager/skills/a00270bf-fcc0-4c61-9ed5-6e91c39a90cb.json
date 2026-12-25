@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/Leonxlnx/taste-skill/tree/main/skills/taste-skill",
     "subpath": "skills/taste-skill",
-    "branch": "main"
+    "branch": "main",
+    "revision": "bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb"
   }
 }

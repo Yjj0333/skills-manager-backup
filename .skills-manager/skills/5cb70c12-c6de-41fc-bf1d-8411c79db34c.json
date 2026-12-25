@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "greensock/gsap-skills/gsap-performance",
     "subpath": "skills\\gsap-performance",
-    "branch": null
+    "branch": null,
+    "revision": "aed9cfd3277740755f6bfc1155c7aa645403b760"
   }
 }

@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/ibelick/skills/tree/main/skills/baseline-ui",
     "subpath": "skills/baseline-ui",
-    "branch": "main"
+    "branch": "main",
+    "revision": "301548b627b2415413756e85203f1cd1d47b77b4"
   }
 }

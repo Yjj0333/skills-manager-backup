@@ -8,17 +8,6 @@
 
 > **黄金三章专项（P1）**：第 1–3 章提交后可运行 `golden3-audit <novel-dir> --out golden3-prompt.md`，生成只读的“过签 & 首秀留存”诊断提示词（S/A/B/C、前 300 字、3 个弃书卡点、3 条含 ≤150 字示范稿的改法、人物/设定/合规自查）。诊断报告不直接改稿；作者选定条目后，用 `build-prompt --role writer --task repair --chapter N --draft <原稿> --repairs <选中诊断文本/JSON>` 生成定向微修提示词，改完仍走 `check-style` + 独立 Critic。详细合同见 [12-prompt-contracts.md](./12-prompt-contracts.md)。
 
-> ## ⚠️ 术语硬约束：机械红线体检 ≠ 终审
->
-> `audit-upload`、`check-style`、`check-overlap`、grep 统计（文件数、破折号、高敏词、AI 套话、禁用句式、Markdown 残留、弱词密度）都只是 **Gate A 机械红线/上传格式体检**。它们返回 `notAFinalReview:true`、`semanticReviewRequired:true`，**不得写成“终审通过 / 全卷终审 / 全卷复审通过”**，也不能据此进入下一卷或宣称本卷完成。
->
-> 要使用“终审 / 批次复审 / 全卷复审 / 卷末复审”这些词，必须同时完成 **Gate B 语义审查**：
-> 1. 用**独立、只读、无主对话历史**的 Critic 对实际正文分批审查（每批约 ≤24,000 字符；必须读正文，不能只读 grep 结果或剧情摘要）；
-> 2. 输出结构化 findings（`severity/category/title/evidence[path+quote]/explanation/recommendation`）与 strengths；对每条 evidence 运行 `verify-evidence` 核验，剔除无原文依据的幻觉项；
-> 3. 重点覆盖：跨章连续性/吃书、台账同步（人物状态/物品能力/时间线/伏笔回收）、人设 OOC 与知情边界、金手指保密、战力境界不倒退、规则卡落实、张力/爽点节奏、章尾钩子、复演与结尾是否假大结局；
-> 4. `critical/high` 必须阻断并修复后由 Critic 复审；报告必须写明审查范围/批次覆盖、findings 与证据核验结果、已修复项/复审结果、未解决项/作者抽检项、结论；
-> 5. 只有机械表、剧情梗概或“阶段结论：全部通过”而没有独立 Critic findings/证据核验的记录，只能标为 **「机械体检通过（未做语义终审）」**；下一步必须是“补做独立 Critic 语义审查”，不能是“进入下一卷”。
-
 ## 零、单章/片段改稿协议
 
 当作者提供草稿或指向已有稳定章节要求改稿时，严格按以下三步执行：
