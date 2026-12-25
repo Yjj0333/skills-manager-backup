@@ -43,6 +43,10 @@ export const CONTEXT_BUDGET_DEFAULTS = Object.freeze({
   maxBlueprintChars: 6000,
   maxWorldChars: 4000,
   ledgerTailItems: 20,
+  ledgerCharKnowledgeTail: 8,
+  ledgerCharItemsTail: 10,
+  ledgerCharAbilitiesTail: 8,
+  ledgerCharRelationshipsTail: 6,
   nextRoadmapChapters: 2,
   nextRoadmapEachChars: 220,
   maxPreferences: 12,
@@ -879,19 +883,11 @@ export async function assembleChapterContext(novelDir, options = {}) {
   if (rankedThreads.length > unresolvedThreads.length) {
     dropped.push({ section: "ledger.unresolvedThreads", total: rankedThreads.length, kept: unresolvedThreads.length, strategy: "urgency" });
   }
-  const tailItems = (arr) => (Array.isArray(arr) ? arr.slice(-budgetCfg.ledgerTailItems) : arr);
+  const tailItems = (arr, limit = budgetCfg.ledgerTailItems) => (Array.isArray(arr) ? arr.slice(-limit) : arr);
   const allWorldFacts = Array.isArray(parsedLedger.worldFacts)
     ? parsedLedger.worldFacts.filter((wf) => Number(wf?.chapter) > 0 && Number(wf.chapter) < chapter)
     : [];
   const worldFacts = allWorldFacts.slice(-budgetCfg.ledgerTailItems);
-  const ledger = {
-    ...parsedLedger,
-    openThreads: Array.isArray(parsedLedger.openThreads) ? parsedLedger.openThreads : [],
-    unresolvedThreads,
-    ...(allWorldFacts.length || Array.isArray(parsedLedger.worldFacts) ? { worldFacts } : {}),
-    ...(Array.isArray(parsedLedger.timeline) ? { timeline: tailItems(parsedLedger.timeline) } : {}),
-    ...(Array.isArray(parsedLedger.continuity) ? { continuity: tailItems(parsedLedger.continuity) } : {}),
-  };
   if (Array.isArray(parsedLedger.timeline) && parsedLedger.timeline.length > budgetCfg.ledgerTailItems) {
     trimmed.push({ section: "ledger.timeline", originalItems: parsedLedger.timeline.length, keptItems: budgetCfg.ledgerTailItems, strategy: "tail" });
   }
@@ -950,6 +946,53 @@ export async function assembleChapterContext(novelDir, options = {}) {
   if (characters.length < charFiles.length) {
     dropped.push({ section: "characters", total: charFiles.length, kept: characters.length, strategy: "relevance" });
   }
+
+  // Trim ledger.characters to relevant entries + recent array tails (full ledger stays intact on disk).
+  const rawLedgerChars = Array.isArray(parsedLedger.characters) ? parsedLedger.characters : [];
+  const selectedCharIds = new Set(characters.map((c) => c.id));
+  const selectedCharNames = new Set(characters.map((c) => c.name));
+  const ledgerCharsKept = [];
+  for (const entry of rawLedgerChars) {
+    if (!entry || typeof entry !== "object") continue;
+    const id = String(entry.id ?? "");
+    const name = String(entry.name ?? "");
+    const roleLabel = String(entry.role ?? "");
+    const isCore = id === "hero" || /主角|女主|男主|核心/.test(roleLabel);
+    const isReferenced = (id && selectedCharIds.has(id))
+      || (name && (selectedCharNames.has(name) || refText.includes(name)))
+      || (id && refText.includes(id));
+    if (!isCore && !isReferenced) continue;
+    const clone = { ...entry };
+    const trimField = (field, limit) => {
+      if (!Array.isArray(clone[field]) || clone[field].length <= limit) return;
+      trimmed.push({
+        section: `ledger.characters.${id || name || "unknown"}.${field}`,
+        originalItems: clone[field].length,
+        keptItems: limit,
+        strategy: "tail",
+      });
+      clone[field] = clone[field].slice(-limit);
+    };
+    trimField("knowledge", budgetCfg.ledgerCharKnowledgeTail);
+    trimField("items", budgetCfg.ledgerCharItemsTail);
+    trimField("abilities", budgetCfg.ledgerCharAbilitiesTail);
+    trimField("relationships", budgetCfg.ledgerCharRelationshipsTail);
+    ledgerCharsKept.push(clone);
+  }
+  if (rawLedgerChars.length > ledgerCharsKept.length) {
+    dropped.push({ section: "ledger.characters", total: rawLedgerChars.length, kept: ledgerCharsKept.length, strategy: "relevance" });
+  }
+
+  // Omit duplicate raw openThreads (which includes resolved threads); consumers read unresolvedThreads.
+  const { openThreads: _omitOpenThreads, ...ledgerRest } = parsedLedger;
+  const ledger = {
+    ...ledgerRest,
+    ...(Array.isArray(parsedLedger.characters) ? { characters: ledgerCharsKept } : {}),
+    unresolvedThreads,
+    ...(allWorldFacts.length || Array.isArray(parsedLedger.worldFacts) ? { worldFacts } : {}),
+    ...(Array.isArray(parsedLedger.timeline) ? { timeline: tailItems(parsedLedger.timeline) } : {}),
+    ...(Array.isArray(parsedLedger.continuity) ? { continuity: tailItems(parsedLedger.continuity) } : {}),
+  };
 
   // Layer 9: activeAdaptations + recentPreferences
   const adaptPrefix = `${layout.adaptationsDir}/`;
@@ -1044,6 +1087,8 @@ export async function assembleChapterContext(novelDir, options = {}) {
       charactersTotal: charFiles.length,
       unresolvedThreadsTotal: allThreads.length,
       unresolvedThreadsSelected: unresolvedThreads.length,
+      ledgerCharactersTotal: rawLedgerChars.length,
+      ledgerCharactersSelected: ledgerCharsKept.length,
       worldFactsTotal: allWorldFacts.length,
       worldFactsSelected: worldFacts.length,
       nextRoadmapChapters: roadmapItems.length,

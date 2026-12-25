@@ -19,7 +19,7 @@ function compact(text) {
 }
 
 function renderJson(value) {
-  return JSON.stringify(value, null, 2);
+  return JSON.stringify(value);
 }
 
 function proseCharCount(text) {

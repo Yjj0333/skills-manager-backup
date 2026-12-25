@@ -94,6 +94,7 @@ import {
 import { CHAPTER_LENGTH, DASH_LIMIT, PLATFORM_RULES_VERSION } from "./lib/platform-rules.mjs";
 import { collectEntityNames, resolveNameList } from "./lib/entity-names.mjs";
 import { auditFanqieUpload } from "./lib/upload-audit.mjs";
+import { fanqiePublishCommand } from "./lib/fanqie-publish.mjs";
 import { cleanDraft } from "./lib/draft-cleaning.mjs";
 import { PROMPT_CONTRACT_VERSION, buildGachaPrompt, buildGoldenThreeAuditPrompt, buildPromptContract } from "./lib/prompt-contracts.mjs";
 import { applyVerifierToCritic } from "./lib/verifier.mjs";
@@ -189,6 +190,7 @@ const COMMAND_LIST = [
   "snapshot-draft", "list-drafts", "show-draft", "style-sample", "gacha-prompt",
   "rule-cards",
   "diagnose-tension", "verify-evidence", "split-reference", "radar-score",
+  "fanqie-publish",
   "adapt-proposal", "approve-adaptation", "stats", "export-txt",
   "market-scan", "market-status", "market-history", "market-context",
   "market-save-summary", "market-quickstart", "market-export-html",
@@ -1682,6 +1684,11 @@ const COMMANDS = {
   "market-save-summary": cmdMarketSaveSummary,
   "market-quickstart": cmdMarketQuickstart,
   "market-export-html": cmdMarketExportHtml,
+  // 番茄发布桥接：审计上传版 → intent → fanqie-publisher agent 两阶段发布。
+  // audit 复用 cmdAuditUpload，保证 genre/workplace/names/final 与手工审计同一口径。
+  "fanqie-publish": (positional, flags) => fanqiePublishCommand(positional, flags, {
+    audit: (novelDir, { final }) => cmdAuditUpload([novelDir], { final }),
+  }),
 };
 
 async function main() {

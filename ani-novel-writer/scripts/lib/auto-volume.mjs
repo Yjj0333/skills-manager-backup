@@ -264,18 +264,36 @@ async function upsertUploadTable(novelDir, row) {
   return tablePath;
 }
 
-async function auditUpload(novelDir, state, layout, { final = false } = {}) {
+async function auditUpload(novelDir, state, layout, { final = false, onlyChapters = null, chapterStats = null } = {}) {
   const collected = await collectEntityNames(novelDir, { state, layout });
   return auditFanqieUpload(novelDir, {
     workplace: isWorkplaceGenre(state.genre),
     names: collected.names,
     final,
+    ...(onlyChapters ? { onlyChapters } : {}),
+    ...(chapterStats ? { chapterStats } : {}),
   });
+}
+
+function buildChapterStatsMap(run) {
+  const map = new Map();
+  for (const c of run.chapters ?? []) {
+    if (!Number.isInteger(c?.chapter)) continue;
+    map.set(c.chapter, {
+      chars: c.chars,
+      dashHits: c.dashHits,
+      dialogueChars: c.dialogueChars,
+      dialogueRatio: c.dialogueRatio,
+      lengthStatus: c.lengthStatus,
+    });
+  }
+  return map;
 }
 
 function summarizeAudit(audit) {
   return {
     passed: audit.passed,
+    ...(audit.incremental ? { incremental: true } : {}),
     chapterCount: audit.chapterCount,
     volumeCount: audit.volumeCount,
     issueCount: audit.issues.length,
@@ -1029,7 +1047,14 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
     firstLine,
   });
 
-  const audit = await auditUpload(novelDir, state, layout, { final: false });
+  // Incremental audit on single-chapter submit: validates directory isolation, numbering,
+  // book-wide dash total (via run.chapters cache), and full prose/format checks for this chapter only.
+  // Full-book re-audit runs at batch/volume review checkpoints and volume close.
+  const audit = await auditUpload(novelDir, state, layout, {
+    final: false,
+    onlyChapters: [chapter],
+    chapterStats: buildChapterStatsMap(run),
+  });
   const diags = Array.isArray(result.tensionDiagnostics) ? result.tensionDiagnostics : [];
 
   run.chapters.push({
@@ -1177,7 +1202,11 @@ export async function autoUpload(novelDir, opts = {}, deps = {}) {
     fileName,
     firstLine,
   });
-  const audit = await auditUpload(novelDir, state, layout, { final: false });
+  const audit = await auditUpload(novelDir, state, layout, {
+    final: false,
+    onlyChapters: [chapter],
+    chapterStats: buildChapterStatsMap(run),
+  });
 
   run.chapters.push({
     chapter,
@@ -1442,6 +1471,12 @@ export async function autoReview(novelDir, opts = {}, deps = {}) {
   run.lastError = null;
   run.cursor.stage = scope === "volume" ? "ready_close" : "write";
   run.lastReview = { scope, from, to, passed, counts, reportPath: jsonRel };
+  if (run.chapters.length > 0) {
+    try {
+      const fullAudit = await auditUpload(novelDir, state, layout, { final: scope === "volume" && Boolean(run.policy.finalVolume) });
+      run.lastAudit = summarizeAudit(fullAudit);
+    } catch { /* autoClose strictly gates upload audit errors */ }
+  }
   await writeRun(novelDir, run);
 
   const contextRefreshHint = scope === "batch"

@@ -109,7 +109,7 @@ node <skill_dir>/scripts/novel_cli.mjs assemble-context <novel-dir> --role criti
    3. 正文 0 处 Markdown 符号残留、0 处去 AI 味硬红线违规（`check-style` warnings 清零或仅按规则登记 1 处例外），且单章正文 2000–2500 字（下限 1800）；
    4. 章号连续无缺口、无重复，各卷子文件夹章节分布与大纲一致；
    5. 上传扫描目录内无整本合并包、目录表、脚本等任何非章节杂项。
-   - 任一项未通过即视为未完成，先修正再提交/交付；涉及卷结构错位或大纲冲突判 `replan`。上传版落盘后运行 `node <skill_dir>/scripts/novel_cli.mjs audit-upload <novel-dir> [--final]` 机检第 1–5 项中可自动判定的部分（命名/首行/短标题字数/正文纯度/字数/章号连续/扫描目录隔离/全书破折号累计/风格红线），`passed: false` 不得宣称可交付。
+   - 任一项未通过即视为未完成，先修正再提交/交付；涉及卷结构错位或大纲冲突判 `replan`。上传版落盘后运行 `node <skill_dir>/scripts/novel_cli.mjs audit-upload <novel-dir> [--final]` 机检第 1–5 项中可自动判定的部分（命名/首行/短标题字数/正文纯度/字数/章号连续/扫描目录隔离/全书破折号累计/风格红线），`passed: false` 不得宣称可交付。**`passed: true` 也只代表可交付，不代表已上传到番茄**；真实发布只经 `fanqie-publish` 两阶段（见 [14-fanqie-publisher-bridge.md](./14-fanqie-publisher-bridge.md)），默认停在等待作者确认。
    - 上传/投稿前另按 [10-fanqie-signing-and-publishing.md](./10-fanqie-signing-and-publishing.md) 第六节逐项核对《投稿前必查》9 条审稿红线（金手指五锁、战力/货币标尺、反派不降智、删硬情绪标签、禁逗号处乱分行、禁清单体、禁伪精确描写、禁科普糊脸、中段防注水）；职场类题材另按 10 第七节逐项核对职场类专项（行业操作背景化、300 字内身份冲突、活人对话 ≥50% 与情绪钩子、前三章强冲突、最后一页真闭环禁假大结局、零乱分行/破折号清零/零高敏词/禁全名复读）；与 04 去 AI 味红线并行，不互相替代。
 
 ## 四、独立 Critic 验收协议
@@ -190,7 +190,7 @@ node <skill_dir>/scripts/novel_cli.mjs commit-chapter <novel-dir> --chapter <N> 
 
 命令在**单一事务（失败自动回滚）**内一次完成：门禁校验（含 Critic `accepted`、卷计划确认、`check-style` 全量红线与单章字数硬区间 1800–2500、防复演窗口）→ 写入正文（Obsidian 为 `02_正文/第NNN章_标题.md`，Standard 为 `chapters/chapter-NNN.md`）→ 合并 `ledger.yaml`（含人物/物品能力/时间线/伏笔）→ 创建新角色卡 → 校验实际张力并运行 5 类诊断 → **自动非破坏性同步 Obsidian `03_台账/{人物状态,时间线,伏笔}.md` 与根目录 `00_作品总览.md`** → 推进 `nextChapter`。任一门禁失败均退出码 2、不落盘；`--final` 声明全书终章，`--overlap-window <N|all>` 扩大前文比对窗口。
 
-提交成功后，Writer **同步生成/更新番茄上传版** `05_番茄上传版/<第N卷 卷名>/第NNN章_<短标题>.txt` 与 `06_发布辅助/目录与分章对照表.md`，并运行 `audit-upload` 复核 Step C 的 5 项自检并记录报告。`commit-chapter` 只写内部稳定正文，不替代番茄上传版生成；上传版内容以已提交的内部稳定正文为准，仅剥离 Markdown 外壳，两者情节与文字必须一致。
+提交成功后，Writer **同步生成/更新番茄上传版** `05_番茄上传版/<第N卷 卷名>/第NNN章_<短标题>.txt` 与 `06_发布辅助/目录与分章对照表.md`，并运行 `audit-upload` 复核 Step C 的 5 项自检并记录报告。`commit-chapter` 只写内部稳定正文，不替代番茄上传版生成；上传版内容以已提交的内部稳定正文为准，仅剥离 Markdown 外壳，两者情节与文字必须一致。生成上传版不等于发布；真实发布走 [14-fanqie-publisher-bridge.md](./14-fanqie-publisher-bridge.md)。
 
 ### 对话交付格式（双模式统一）
 

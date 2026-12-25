@@ -125,7 +125,7 @@
 2. 以该内部正文为准，剥离 frontmatter、Markdown 标题符号与一切格式符号；按卷大纲确定卷子文件夹，章号保持全书连续。
 3. 写入/更新 `05_番茄上传版/<卷文件夹>/第NNN章_短标题.txt`：首行 `第N章 短标题` + 空行 + 纯正文；内容必须与内部稳定正文文字一致，只允许去格式壳。
 4. 同步更新 `06_发布辅助/目录与分章对照表.md`（卷文件夹、全局章号、短标题、标题字数、单章正文字数、TXT 文件名、TXT 首行）。
-5. 逐章/逐批执行下方 5 项强制自检并记录结果，并用 `node <skill_dir>/scripts/novel_cli.mjs audit-upload <novel-dir> [--final]` 机检（`passed: true` 才可宣称可交付，报告中的 `stats.dashTotal`、`overallDialogueRatio`、`belowTargetChapters` 一并留档）；全部通过后才可交付或上传。同时按立项锁定的番茄签约路线（见 [10-fanqie-signing-and-publishing.md](./10-fanqie-signing-and-publishing.md)）核对累计总字数是否达到卡档目标（完本女频 32–40 万/男频 52–60 万等，跨档预留 2–3 万；半连载 30 万字处留钩子；短篇 12,000–18,000 字），逐项核对第六节《投稿前必查》9 条审稿红线（金手指五锁、战力/货币标尺、反派不降智、删硬情绪标签、禁逗号处乱分行、禁清单体、禁伪精确描写、禁科普糊脸、中段防注水）；全书累计破折号由 `audit-upload` 或 `stats` 的 `dashTotal` 汇总，必须 ≤4 处。职场类题材另按 10 第七节逐项核对（见下方第 4 小节职场类专项）；题材已在立项/蓝图阶段通过 `init --genre workplace` 或 `set-genre` 持久化时，上述命令自动启用职场类阈值。
+5. 逐章/逐批执行下方 5 项强制自检并记录结果，并用 `node <skill_dir>/scripts/novel_cli.mjs audit-upload <novel-dir> [--final]` 机检（`passed: true` 才可宣称可交付，报告中的 `stats.dashTotal`、`overallDialogueRatio`、`belowTargetChapters` 一并留档）；全部通过后才可交付。**可交付 ≠ 已上传**：`audit-upload` 通过只代表上传版可交付；真实上传到番茄另走 `fanqie-publish plan`（只读）→ 作者确认 → `fanqie-publish apply --plan-id` 两阶段（见 [14-fanqie-publisher-bridge.md](./14-fanqie-publisher-bridge.md)），默认等作者确认。同时按立项锁定的番茄签约路线（见 [10-fanqie-signing-and-publishing.md](./10-fanqie-signing-and-publishing.md)）核对累计总字数是否达到卡档目标（完本女频 32–40 万/男频 52–60 万等，跨档预留 2–3 万；半连载 30 万字处留钩子；短篇 12,000–18,000 字），逐项核对第六节《投稿前必查》9 条审稿红线（金手指五锁、战力/货币标尺、反派不降智、删硬情绪标签、禁逗号处乱分行、禁清单体、禁伪精确描写、禁科普糊脸、中段防注水）；全书累计破折号由 `audit-upload` 或 `stats` 的 `dashTotal` 汇总，必须 ≤4 处。职场类题材另按 10 第七节逐项核对（见下方第 4 小节职场类专项）；题材已在立项/蓝图阶段通过 `init --genre workplace` 或 `set-genre` 持久化时，上述命令自动启用职场类阈值。
 
 ### 3. 交付前 5 项强制自检（全部通过才算完成）
 
@@ -140,7 +140,7 @@
 - `audit-upload` 已机检：短标题长度/文件名/首行/三处一致（部分，对照表需人工核）、Markdown 残留、单章字数、章号连续与重复、扫描目录隔离、全书破折号累计、`check-style` 硬红线（含专名复读与职场类对话占比）、`--final` 终章标记；`stats` 另输出跨章 `dashTotal`、`overallDialogueRatio`、`belowTargetChapters`、`avgChars`。人工只需补核对照表一致性、分卷大纲对应、《投稿前必查》9 条与前三章强冲突/真闭环等语义项。
 - **修复指令**：`audit-upload` 顶层返回 `repairInstructions[]`（逐章 `check-style` 的编号微修指令 + 文件/标题/目录/上传结构问题）与 `repairSummary`；只报告不改稿。修复后重跑 `audit-upload`，仍以 `passed:true` 与人工抽检为准（详见 [12-prompt-contracts.md](./12-prompt-contracts.md)）。
 - 任一项不通过：定位到具体章与项目，修正后重跑自检；涉及卷结构错位或大纲冲突回到 04/03 `replan`，不得“先上传再补”。
-- 辅助文件存放：`06_发布辅助/` 与 `05_番茄上传版/` 同级，不进入扫描；整本合并 TXT 可用 `export-txt` 输出至 `04_资料与审查/exports/` 或 `06_发布辅助/`。
+- 辅助文件存放：`06_发布辅助/` 与 `05_番茄上传版/` 同级，不进入扫描；整本合并 TXT 可用 `export-txt` 输出至 `04_资料与审查/exports/` 或 `06_发布辅助/`。发布桥接的 `config.json`、`intents/`、`plans/`、`ledger.jsonl` 放在 `06_发布辅助/fanqie-publish/`，同样绝不进入 `05_番茄上传版/`。
 
 ### 4. 职场类专项检查（题材为职场 / 上司职场甜宠时强制，与 10 第七节同口径）
 

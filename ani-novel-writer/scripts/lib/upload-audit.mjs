@@ -48,7 +48,26 @@ export async function auditFanqieUpload(novelDir, options = {}) {
   const warnings = [];
   const volumes = [];
   const parsed = [];
+  const auditedChapters = [];
   let rootFolderCount = 0;
+
+  // Incremental mode: when onlyChapters is specified, still verify directory isolation,
+  // naming and numbering across all files, but read/analyze prose only for target chapters
+  // (or chapters missing from caller-supplied chapterStats cache).
+  const onlyChapterList = options.onlyChapters instanceof Set
+    ? [...options.onlyChapters]
+    : Array.isArray(options.onlyChapters)
+      ? options.onlyChapters
+      : [];
+  const onlySet = onlyChapterList.length > 0
+    ? new Set(onlyChapterList.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0))
+    : null;
+  const incremental = Boolean(onlySet && onlySet.size > 0);
+  const cachedStats = options.chapterStats instanceof Map
+    ? options.chapterStats
+    : options.chapterStats && typeof options.chapterStats === "object"
+      ? new Map(Object.entries(options.chapterStats).map(([k, v]) => [Number(k), v]))
+      : new Map();
 
   const sortedRoot = [...rootEntries].sort((a, b) => a.name.localeCompare(b.name, "zh-CN", { numeric: true }));
 
@@ -83,6 +102,28 @@ export async function auditFanqieUpload(novelDir, options = {}) {
       const fileChapter = Number(fnMatch[1]);
       const fileTitle = fnMatch[2];
       volume.files += 1;
+
+      const cached = incremental && !onlySet.has(fileChapter) ? cachedStats.get(fileChapter) : null;
+      if (cached) {
+        const titleChars = Array.from(fileTitle).length;
+        parsed.push({
+          relPath,
+          volume: entry.name,
+          file: f.name,
+          chapter: fileChapter,
+          title: fileTitle,
+          titleChars,
+          chars: Number(cached.chars) || 0,
+          lengthStatus: cached.lengthStatus ?? "ok",
+          dashHits: Number(cached.dashHits) || 0,
+          dialogueChars: Number(cached.dialogueChars) || 0,
+          dialogueRatio: Number(cached.dialogueRatio) || 0,
+          styleWarnings: [],
+          styleRepairs: [],
+          markerHits: FORBIDDEN_ENDING_MARKERS.filter((m) => fileTitle.includes(m)),
+        });
+        continue;
+      }
 
       const raw = (await readFile(path.join(entryPath, f.name), "utf8")).replace(/^\uFEFF/, "");
       const lines = raw.replace(/\r\n?/g, "\n").split("\n");
@@ -143,6 +184,7 @@ export async function auditFanqieUpload(novelDir, options = {}) {
       for (const msg of style.warnings) {
         addIssue(issues, "STYLE_WARNING", relPath, msg, { chapter });
       }
+      auditedChapters.push(chapter);
 
       parsed.push({
         relPath,
@@ -261,6 +303,7 @@ export async function auditFanqieUpload(novelDir, options = {}) {
   return {
     ok: true,
     passed: issues.length === 0,
+    ...(incremental ? { incremental: true, auditedChapters: auditedChapters.sort((a, b) => a - b) } : {}),
     platformRulesVersion: PLATFORM_RULES_VERSION,
     uploadDir,
     chapterCount: parsed.length,
