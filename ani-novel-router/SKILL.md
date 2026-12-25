@@ -59,7 +59,7 @@ description: >-
 | 有提案待审批 | `ani-novel-deconstruct`：作者审批迁移提案（通过/拒绝） | “审批迁移提案 <id> 为 approve” |
 | 已有书稿并进入 writing，未到批次审查节点 | `ani-novel-writer`：继续写下一章并完成预检→Critic→提交 | “继续写下一章并完成验收提交” |
 | 新书大纲/设定已就绪，想先自动写开篇 | `ani-novel-writer`：作者确认 `autonomous_opening` 后自动写第 1–3 章，写完即停并切回 milestone | “授权全自动前三章开书” |
-| 已有书稿，想整卷自动写文 | `ani-novel-writer`：先确认当前卷计划与曲线（`sync-hashes --confirm-plan`），再 `auto-volume start --volume N --confirm [--verify-high]`；主智能体按 `auto-volume next` 循环派 Writer/Critic，每 10 章/卷末只读复审，停在 `awaiting_author`（不自动改计划/不自动进下一卷） | “确认当前卷计划并启动第 1 卷整卷自动写作（开启二审）” |
+| 已有书稿，想整卷自动写文 | `ani-novel-writer`：先确认卷计划与曲线（`sync-hashes --confirm-plan`），再 `auto-volume start --volume N --confirm`；逐章主智能体直写+独立验收轮次（不每章派子智能体），**仅每 10 章/卷末 `review` 派只读子智能体**，停在 `awaiting_author` | “确认当前卷计划并启动第 1 卷整卷自动写作” |
 | `auto-volume` 返回 `write` / `repair` / `review` / `upload` / `close` | `ani-novel-writer`：严格按 `next` 的 `action` 派活或回写报告；完成后回复末尾继续给 footer，不擅自跳过 review/停靠点 | “按 auto-volume next 返回的动作继续自动写作” |
 | `auto-volume` 返回 `awaiting_author` / `paused` / `blocked` | `ani-novel-writer`：先由作者抽检、处理阻断或 `resume`；不得绕过作者确认直接继续自动写 | “查看 auto-volume 当前报告并处理待确认项” |
 | 第 1–3 章刚提交/黄金三章需要专项检查 | `ani-novel-writer`：跑 `golden3-audit` 做黄金三章过签/留存诊断 | “给第 1–3 章做黄金三章诊断” |
