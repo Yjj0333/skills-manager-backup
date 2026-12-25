@@ -105,12 +105,14 @@ import {
   autoClose,
   autoNext,
   autoPause,
+  autoPrecheck,
   autoPreflight,
   autoResume,
   autoReview,
   autoStart,
   autoStatus,
   autoSubmit,
+  autoSyncUpload,
   autoUpload,
   withAutoVolumeLock,
 } from "./lib/auto-volume.mjs";
@@ -1027,12 +1029,14 @@ async function cmdCommitChapter(positional, flags) {
 
 async function cmdAutoVolume(positional, flags) {
   const [sub, ...rest] = positional;
-  const usage = "用法: auto-volume <preflight|start|next|submit|review|upload|close|status|pause|resume|abort> <novel-dir> [options]";
+  const usage = "用法: auto-volume <preflight|start|next|precheck|submit|review|sync-upload|upload|close|status|pause|resume|abort> <novel-dir> [options]";
   if (!sub) throw new CliError("INVALID_ARGS", usage);
   const novelDir = path.resolve(rest[0] ?? "");
   if (!rest[0]) throw new CliError("INVALID_ARGS", usage);
   const deps = {
     commitChapter: (dir, commitFlags) => cmdCommitChapter([dir], commitFlags),
+    syncHashes: (dir, syncFlags) => cmdSyncHashes([dir], syncFlags),
+    checkOverlap: (args, overlapFlags) => cmdCheckOverlap(args, overlapFlags),
   };
   const run = async () => {
     switch (sub) {
@@ -1040,8 +1044,10 @@ async function cmdAutoVolume(positional, flags) {
       case "status": return autoStatus(novelDir, flags);
       case "start": return autoStart(novelDir, flags, deps);
       case "next": return autoNext(novelDir, flags);
+      case "precheck": return autoPrecheck(novelDir, flags, deps);
       case "submit": return autoSubmit(novelDir, flags, deps);
       case "review": return autoReview(novelDir, flags, deps);
+      case "sync-upload": return autoSyncUpload(novelDir, flags, deps);
       case "upload": return autoUpload(novelDir, flags, deps);
       case "close": return autoClose(novelDir, flags, deps);
       case "pause": return autoPause(novelDir, flags);
@@ -1050,7 +1056,7 @@ async function cmdAutoVolume(positional, flags) {
       default: throw new CliError("INVALID_ARGS", `未知 auto-volume 子命令：${sub}。${usage}`);
     }
   };
-  if (sub === "preflight" || sub === "status") return run();
+  if (sub === "preflight" || sub === "status" || sub === "precheck") return run();
   await loadState(novelDir);
   return withAutoVolumeLock(novelDir, run);
 }
@@ -1701,7 +1707,7 @@ async function main() {
     throw new CliError("UNKNOWN_COMMAND", `未知命令：${cmd ?? "(空)"}。可用命令：${COMMAND_LIST}`);
   }
   const output = await handler(positional, flags);
-  const compactStdout = (cmd === "assemble-context" || cmd === "build-prompt") && flags.pretty !== true;
+  const compactStdout = (cmd === "assemble-context" || cmd === "build-prompt" || (cmd === "auto-volume" && positional[0] === "next" && flags["with-context"] === true)) && flags.pretty !== true;
   process.stdout.write(`${compactStdout ? JSON.stringify(output) : JSON.stringify(output, null, 2)}\n`);
 }
 

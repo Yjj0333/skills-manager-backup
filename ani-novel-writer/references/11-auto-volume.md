@@ -15,10 +15,12 @@
 | 子命令 | 作用 | 关键参数 / 说明 |
 | --- | --- | --- |
 | `preflight` | 只读前置检查，输出 `ready` 与逐项 `checks` | `[--volume N] [--volume-name 卷名]` |
-| `start` | 创建运行记录并进入 `running` | `--volume N --confirm [--review-every 10] [--max-repair 2] [--overlap-window 10\|all] [--strict-tension] [--verify-high] [--max-chapters N] [--final-volume] [--volume-name 卷名]`；未带 `--confirm` 直接拒绝（`CONFIRMATION_REQUIRED`）；`--verify-high` 启用 P1 有限二审策略 |
-| `next` | 返回当前应执行动作（状态机核心） | 返回 `action`：`write` / `repair` / `review` / `upload` / `close` / `paused` / `blocked` / `awaiting_author` / `aborted` |
-| `submit` | 提交一章（唯一写章入口） | `--draft <md> --critic <json> --short-title "<短标题>" [--verify <verifier.json>] [--final]`；内部调用 `commit-chapter` 全部门禁（含 P1 二审合并），通过后生成番茄上传版 TXT、更新对照表、运行 `audit-upload`、推进游标 |
-| `review` | 回写节点复审结论并核验证据 | `--scope batch\|volume --from A --to B --report <report.json>`；范围必须与待审节点完全一致 |
+| `start` | 创建运行记录并进入 `running` | `--volume N --confirm [--review-every 10] [--max-repair 2] [--max-review-fix 2] [--no-auto-fix-review] [--overlap-window 10\|all] [--strict-tension] [--verify-high] [--max-chapters N] [--final-volume] [--volume-name 卷名]`；默认开启 `autoFixReview`（复审有局部问题直接自动修稿重审，不中断询问作者） |
+| `next` | 返回当前应执行动作（状态机核心） | `[--with-context] [--full]`；返回 `action`：`write` / `repair` / `review` / `fix_review` / `upload` / `close` / `paused` / `blocked` / `awaiting_author` / `aborted`；带 `--with-context` 时一次返回动作与瘦身上下文（省 1 轮往返） |
+| `precheck` | 单命令合并预检（提速核心） | `--draft <draft.md> [--chapter N] [--final] [--no-clean]`；一次完成 `clean-draft`（就地清洗）+ `check-style` + `overlapWindow` 防复演，替代 3 轮独立调用 |
+| `submit` | 提交一章（唯一写章入口） | `--draft <md> --critic <json> --short-title "<短标题>" [--verify <verifier.json>] [--final]`；内部调用 `commit-chapter` 全部门禁（含 P1 二审合并），通过后生成番茄上传版 TXT、更新对照表、增量审计、推进游标 |
+| `review` | 回写节点复审结论并核验证据 | `--scope batch\|volume --from A --to B --report <report.json> [--no-auto-fix-review]`；存在 `critical/high` 且未超 `maxReviewFix` 时默认返回 **`action: "fix_review"`**（不阻断、不提示作者） |
+| `sync-upload` | 修稿后一键同步上传版/对照表/哈希 | `[--chapters 13,17,18]`（省略时自动从 `lastPendingFix` 推断）；重写对应 `.txt`、更新对照表、`sync-hashes` 并增量校验 |
 | `upload` | 崩溃恢复：内部正文已提交但上传版/记录未完成时补全 | `[--short-title "<短标题>"] [--final]`；短标题可由内部正文标题推断 |
 | `close` | 卷末收口并写出运行报告，停在等待作者 | `[--final-volume]`（终卷声明，允许结局标记并按全书终卷审计） |
 | `status` | 只读查看运行摘要 | `[--volume N]` |
@@ -30,18 +32,24 @@
 
 ```text
 loop:
-  R = auto-volume next <novel-dir>
+  R = auto-volume next <novel-dir> --with-context
   switch R.action:
     case "write" | "repair":
-      # 默认不每章派子智能体，避免浪费 Token
-      主智能体：读取 assemble-context --chapter N --role writer（repair 时附 R.lastIssues / lastRepairInstructions）→ 产出 draft.md 与 12–16 字短标题
-      主智能体显式切换独立验收轮次（仅依据 assemble-context --role critic 与预检结果）→ 产出 critic.json（verdict / continuityDelta / actualTension / issues）
+      # 默认不每章派子智能体，避免浪费 Token 与额外往返（已随 --with-context 附瘦身上下文）
+      主智能体：基于 R.context（repair 附 R.lastIssues / lastRepairInstructions）→ 产出 draft.md 与 12–16 字短标题
+      auto-volume precheck <novel-dir> --draft draft.md   # 1 次跑完清洗+风格+防复演
+      主智能体显式切换冷眼独立验收轮次（复用已读上下文+预检结果，不必重复拉第 2 份 critic 上下文）→ 产出 critic.json
       auto-volume submit <novel-dir> --draft draft.md --critic critic.json --short-title "<短标题>"
         失败（退出码 2）：按返回的 code / lastIssues 重新走 write/repair（次数由状态机限制）
     case "review":
-      # 每 10 章（reviewEvery）与卷末节点：此时才派发独立只读 Critic 子智能体按 05 清单分批审查
+      # 每 10 章（reviewEvery）与卷末节点：派发独立只读 Critic 子智能体按 05 清单分批审查
       独立只读 Critic 子智能体：分批审查 R.from–R.to 章并核验证据 → 产出 review.json
       auto-volume review <novel-dir> --scope <R.scope> --from <R.from> --to <R.to> --report review.json
+    case "fix_review":
+      # 不停下来询问作者、不打印“可选下一步”菜单（仅涉及主要角色死亡/核心 CP/结局/replan 时才停）
+      主智能体：直接按 R.blockingFindings（及安全 medium 项）定点修复对应章节正文与台账
+      auto-volume sync-upload <novel-dir>   # 一键重刷对应上传版 TXT、对照表与哈希
+      立即重跑同范围 auto-volume review <novel-dir> --scope <R.scope> --from <R.from> --to <R.to> --report review2.json
     case "upload":
       auto-volume upload <novel-dir> --short-title "<短标题>"
     case "close":
@@ -68,7 +76,7 @@ loop:
 - **报告格式**：`{ "findings": [ { "path": "chapters/chapter-001.md", "excerpt": "原文摘录", "severity": "critical|high|medium|low", "category": "continuity", "explanation": "…", "recommendation": "…" } ] }`（也接受顶层数组）。
 - **证据核验（强制）**：每条 `excerpt` 必须能在对应 `path` 文件正文中定位（忽略空白与标点差异），否则该条被剔除并记入报告的 `droppedFindings`，**不计入阻断判定**。`severity` 非法、缺 `path/excerpt`、文件不存在、路径越出作品目录同样剔除。
 - **判定与处置**：
-  - 存在 `critical` 或 `high` → `passed: false`，运行立即 `blocked`（`REVIEW_BLOCKED`），复审记录与阻断清单写入运行文件，等作者处理；作者处理后可再次回写同范围复审报告（允许在 `blocked + REVIEW_BLOCKED` 状态下调用 `review`）。
+  - 存在 `critical` 或 `high` → **默认开启 `autoFixReview`（`maxReviewFix` 默认 2）**：不阻断、不停下提示作者，而是置 `cursor.stage = "fix_review"` 并返回 `action: "fix_review"`（含 `blockingFindings` / `mediumFindings`）。主智能体直接按报告定点修复对应章节（涉及主要角色死亡、核心 CP 反转、结局改动或 `replan` 才停），执行 `auto-volume sync-upload` 后立即重跑同范围 `review` 直到通过，不输出“可选下一步”截断菜单。仅当 `--no-auto-fix-review` 或同一范围自动修复超过 `maxReviewFix` 次时，才 `blocked`（`REVIEW_BLOCKED`）交作者介入；旧版已停在 `REVIEW_BLOCKED` 的局部文本问题也可直接按报告修完、`sync-upload` 并重跑 `review` 解阻。
   - 仅 `medium/low` 或没有问题 → `passed: true`，批次复审后继续 `write`（CLI 会附非阻断 `contextRefreshHint`，建议此时执行 `/compact` 或开新对话再跑下一批，靠磁盘状态机与 `assemble-context` 无缝衔接，也可直接继续），卷末复审后下一步为 `close`。
 - **失效规则**：报告保存所审章节的 `chapterHashes`（内部正文 sha256）。若章节之后被改动，该复审记录自动失效，`next` 会重新要求同一范围复审。
 - **审查内容**：按 `05` 的跨章项目审查清单与 `10` 的《投稿前必查》9 条 + 职场类专项执行；机检部分由编排者先跑 `audit-upload`、`stats` 等并将结论纳入 findings。报告副本写入 `04_资料与审查/reviews/auto-volN-chA-B.json` 与 `.md`。

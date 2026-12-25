@@ -68,7 +68,7 @@ description: >-
 - **大纲/总纲/卷规划已生成、等待作者确认** → `ani-novel-writer`｜作者确认后再写第 1 章或确认当前卷计划｜可直接复制：“确认大纲并写第 1 章”
 - **新书授权全自动前三章** → `ani-novel-writer`｜仅在作者明确授权 `autonomous_opening` 时自动写第 1–3 章，写完立即停下并切回 `milestone`，不自动续写第 4 章｜可直接复制：“授权全自动前三章开书”
 - **想整卷自动写文** → `ani-novel-writer`｜先确认当前卷计划与曲线（`sync-hashes --confirm-plan`），再 `auto-volume start --volume N --confirm`；逐章主智能体直写+独立验收轮次 `submit`（**仅每 10 章/卷末 `review` 派只读子智能体**，不每章调用），**停在 `awaiting_author` 等抽检**，不自动改计划/进下一卷｜可直接复制：“确认当前卷计划并启动第 1 卷整卷自动写作”
-- **auto-volume 运行中** → `ani-novel-writer`｜严格按 `next` 返回的 `action` 执行下一步（`write`/`repair`/`review`/`upload`/`close`），并把 `next` 给出的下一步写进 footer；若为 `paused`/`blocked` 或需要作者确认，先停下报告原因与 `lastIssues`/`lastRepairInstructions`，不得绕过｜可直接复制：“按 auto-volume next 返回的动作继续自动写作”
+- **auto-volume 运行中** → `ani-novel-writer`｜按 `next --with-context`→`precheck`→`submit` 循环直跑；遇 `fix_review`（或局部 `REVIEW_BLOCKED`）**直接按报告修稿+`sync-upload`+重跑 `review`，勿停下提示**（仅生死/CP/结局/`replan`/超限停）｜可直接复制：“按 auto-volume 继续直跑到卷末”
 - **第 1–3 章刚提交/需要黄金三章检查** → `ani-novel-writer`｜跑 `golden3-audit` 生成过签/留存诊断提示词，待作者选条后走定向微修｜可直接复制：“给第 1–3 章做黄金三章诊断”
 - **单章草稿被预检或 Critic 拒绝** → `ani-novel-writer`｜按 `repairInstructions`/Critic 证据做定向微修并重新验收（不要催下一章）｜可直接复制：“按诊断指令修正本章并重新验收”
 - **单章已提交、未到批次/卷末节点** → `ani-novel-writer`｜继续写下一章（写完即停，按里程碑节奏）｜可直接复制：“继续写下一章”

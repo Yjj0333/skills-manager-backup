@@ -16,10 +16,12 @@ import {
 } from "./common.mjs";
 import { collectEntityNames } from "./entity-names.mjs";
 import {
+  assembleChapterContext,
   listNovelDiskFiles,
   loadState,
   chapterPlanNumbers,
 } from "./novel-store.mjs";
+import { cleanDraft } from "./draft-cleaning.mjs";
 import {
   CHAPTER_LENGTH,
   DASH_LIMIT,
@@ -37,6 +39,7 @@ export const AUTORUN_DIR_REL = ".ani-novel/autorun";
 const LOCK_STALE_MS = 10 * 60 * 1000;
 const DEFAULT_REVIEW_EVERY = 10;
 const DEFAULT_MAX_REPAIR = 2;
+const DEFAULT_MAX_REVIEW_FIX = 2;
 const DEFAULT_OVERLAP_WINDOW = 10;
 const REPAIRABLE_COMMIT_CODES = new Set([
   "CHAPTER_STYLE_REJECTED",
@@ -131,6 +134,10 @@ async function readRun(novelDir, volume) {
   run.policy.strictTension = Boolean(run.policy.strictTension);
   run.policy.maxChapters ??= 0;
   run.policy.finalVolume = Boolean(run.policy.finalVolume);
+  run.policy.autoFixReview ??= true;
+  run.policy.maxReviewFix ??= DEFAULT_MAX_REVIEW_FIX;
+  run.reviewFixAttempts ??= {};
+  run.lastPendingFix ??= null;
   run.chapters ??= [];
   run.reviews ??= [];
   run.lastIssues ??= [];
@@ -467,6 +474,8 @@ export async function autoStart(novelDir, opts = {}, deps = {}) {
   const strictTension = opts["strict-tension"] === true;
   const finalVolume = opts["final-volume"] === true;
   const verifyHigh = opts["verify-high"] === true;
+  const autoFixReview = opts["no-auto-fix-review"] !== true;
+  const maxReviewFix = opts["max-review-fix"] !== undefined ? parseNonNegativeInt(opts["max-review-fix"], "--max-review-fix") : DEFAULT_MAX_REVIEW_FIX;
 
   const now = new Date().toISOString();
   const run = {
@@ -490,6 +499,8 @@ export async function autoStart(novelDir, opts = {}, deps = {}) {
       maxChapters,
       finalVolume,
       verifyHigh,
+      autoFixReview,
+      maxReviewFix,
     },
     status: "running",
     cursor: {
@@ -499,6 +510,8 @@ export async function autoStart(novelDir, opts = {}, deps = {}) {
     },
     chapters: [],
     reviews: [],
+    reviewFixAttempts: {},
+    lastPendingFix: null,
     lastIssues: [],
     lastAudit: null,
     pausedReason: null,
@@ -687,6 +700,23 @@ async function evaluateNext(novelDir, state, layout, run, { persist = true } = {
   const currentHashes = await chapterHashesFor(novelDir, layout, planned);
   const pendingReview = await computePendingReview(novelDir, layout, run, { planned, currentHashes });
   if (pendingReview) {
+    const fixKey = `${pendingReview.scope}:${pendingReview.from}-${pendingReview.to}`;
+    const pf = run.lastPendingFix;
+    if (run.cursor.stage === "fix_review" && pf && pf.scope === pendingReview.scope && pf.from === pendingReview.from && pf.to === pendingReview.to) {
+      return {
+        ...base,
+        action: "fix_review",
+        ...pendingReview,
+        totalChapters: planned.length,
+        autoFixAllowed: true,
+        reviewFixAttempt: Number(pf.attempt ?? run.reviewFixAttempts?.[fixKey] ?? 1),
+        maxReviewFix: Number(run.policy.maxReviewFix ?? DEFAULT_MAX_REVIEW_FIX),
+        reportPath: pf.reportPath ?? null,
+        blockingFindings: pf.blockingFindings ?? [],
+        mediumFindings: pf.mediumFindings ?? [],
+        hint: `不要停下询问作者，直接按 blockingFindings（及安全 medium 项）定点修复对应章节，然后运行 auto-volume sync-upload <novel-dir> 同步上传版/对照表/哈希，并立即重跑 ${pendingReview.command}。`,
+      };
+    }
     return { ...base, action: "review", ...pendingReview, totalChapters: planned.length };
   }
 
@@ -737,13 +767,223 @@ async function evaluateNext(novelDir, state, layout, run, { persist = true } = {
     shortTitleRule: `短标题（不含“第N章”前缀）${FANQIE_TITLE.min}–${FANQIE_TITLE.targetMax} 字，硬上限 ${FANQIE_TITLE.hardMax} 字；非全书终章禁 ${FORBIDDEN_ENDING_MARKERS.join("/")}；文件名/首行/对照表三处一致。`,
     overlapWindow: run.policy.overlapWindow,
     styleGate: `正文 ${CHAPTER_LENGTH.hardMin}–${CHAPTER_LENGTH.hardMax} 字（目标 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax}），check-style warnings 必须清零，破折号单章 ${DASH_LIMIT.perChapter} 处。`,
-    hint: `默认由主智能体直接写 draft.md 并显式切换独立验收轮次产 critic.json（无需每章派子智能体；子智能体仅在每 ${run.policy.reviewEvery ?? DEFAULT_REVIEW_EVERY} 章/卷末 review 节点或显式开启 --verify-high 时调用），再运行 auto-volume submit <novel-dir> --draft <draft.md> --critic <critic.json> --short-title "<短标题>"。`,
+    hint: `用 auto-volume next <novel-dir> --with-context 一次拿到动作+瘦身上下文；写完 draft.md 后用 auto-volume precheck <novel-dir> --draft draft.md 一次跑完清洗+风格+防复演，再切冷眼验收轮产 critic.json 并 submit（无需每章派子智能体，仅 review 节点派只读子智能体）。`,
   };
 }
 
 export async function autoNext(novelDir, opts = {}) {
   const { state, layout, run } = await resolveRun(novelDir, opts);
-  return evaluateNext(novelDir, state, layout, run, { persist: true });
+  const next = await evaluateNext(novelDir, state, layout, run, { persist: true });
+  if (opts["with-context"] === true && (next.action === "write" || next.action === "repair")) {
+    const ctx = await assembleChapterContext(novelDir, {
+      chapter: next.chapter,
+      role: "writer",
+      full: opts.full === true,
+    });
+    return { ...next, context: ctx };
+  }
+  return next;
+}
+
+// ---------------------------------------------------------------------------
+// precheck：单命令完成 clean-draft + check-style + overlapWindow 防复演
+// ---------------------------------------------------------------------------
+
+export async function autoPrecheck(novelDir, opts = {}, deps = {}) {
+  if (!opts.draft) {
+    throw new CliError("INVALID_ARGS", "用法: auto-volume precheck <novel-dir> --draft <draft.md> [--chapter N] [--final] [--no-clean]", undefined, 2);
+  }
+  const { state, layout, run } = await resolveRun(novelDir, opts);
+  const draftAbs = path.resolve(String(opts.draft));
+  const chapter = opts.chapter !== undefined ? parsePositiveInt(opts.chapter, "--chapter") : run.cursor.chapter;
+  let raw = await readFile(draftAbs, "utf8");
+  let cleaning = { changed: false, skipped: false };
+  if (opts["no-clean"] !== true) {
+    const res = cleanDraft(raw);
+    const changed = Array.isArray(res.changes) && res.changes.length > 0 && !res.skipped;
+    cleaning = {
+      changed,
+      skipped: Boolean(res.skipped),
+      removedCount: Array.isArray(res.changes) ? res.changes.length : 0,
+      removedChars: Number(res.removedChars ?? 0),
+    };
+    if (changed && typeof res.cleaned === "string") {
+      raw = `${res.cleaned}\n`;
+      await atomicWrite(draftAbs, raw);
+    }
+  }
+
+  const collected = await collectEntityNames(novelDir, { state, layout });
+  const style = analyzeProseStyle(raw, 3, [], {
+    workplace: isWorkplaceGenre(state.genre),
+    names: collected.names,
+    chapter,
+    final: opts.final === true,
+  });
+
+  const bodyCompact = stripFrontmatter(raw).replace(/^#{1,6}\s+[^\r\n]*\r?\n?/, "").replace(/\s+/g, "");
+  const charCount = bodyCompact.length;
+  const lengthStatus = charCount < CHAPTER_LENGTH.hardMin
+    ? "too_short"
+    : charCount < CHAPTER_LENGTH.targetMin
+      ? "below_target"
+      : charCount > CHAPTER_LENGTH.hardMax
+        ? "too_long"
+        : "ok";
+  const lengthError = lengthStatus === "too_short"
+    ? `正文 ${charCount} 字，低于硬下限 ${CHAPTER_LENGTH.hardMin} 字（目标 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax}）。`
+    : lengthStatus === "too_long"
+      ? `正文 ${charCount} 字，超过硬上限 ${CHAPTER_LENGTH.hardMax} 字（目标 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax}）。`
+      : null;
+
+  const overlapWindow = run.policy.overlapWindow === "all" ? chapter - 1 : Math.max(1, Number(run.policy.overlapWindow ?? DEFAULT_OVERLAP_WINDOW));
+  const diskFiles = await listNovelDiskFiles(novelDir, layout);
+  const startK = Math.max(1, chapter - overlapWindow);
+  const comparisons = [];
+  let overlapBlocked = false;
+  let overlapRepairs = [];
+  if (typeof deps.checkOverlap === "function") {
+    for (let k = startK; k < chapter; k += 1) {
+      const rel = layout.findChapterRel(diskFiles, k);
+      if (!rel) continue;
+      const prevAbs = path.join(novelDir, rel);
+      try {
+        const res = await deps.checkOverlap([prevAbs, draftAbs], {});
+        comparisons.push({ chapter: k, file: rel, prefixOverlap: res.prefixOverlap, shingleOverlap: res.shingleOverlap });
+      } catch (err) {
+        if (err instanceof CliError && err.code === "CHAPTER_OVERLAP_EXCEEDED") {
+          overlapBlocked = true;
+          comparisons.push({ chapter: k, file: rel, blocked: true, prefixOverlap: err.details?.prefixOverlap, shingleOverlap: err.details?.shingleOverlap });
+          overlapRepairs = overlapRepairs.concat(err.details?.repairInstructions ?? [{ id: `O${k}`, severity: "high", rule: "防复演", problem: err.message, fixDirection: "从上一章结尾之后重写重叠段落。" }]);
+        } else {
+          throw err;
+        }
+      }
+    }
+  }
+
+  const passed = style.passed && !lengthError && !overlapBlocked;
+  return {
+    ok: true,
+    passed,
+    chapter,
+    cleaning,
+    charCount,
+    lengthStatus,
+    ...(lengthError ? { lengthError } : {}),
+    style: {
+      passed: style.passed,
+      charCount: style.charCount,
+      dashHits: style.dashHits,
+      dialogueRatio: style.dialogueRatio,
+      warnings: style.warnings,
+      advisories: style.advisories,
+    },
+    overlap: {
+      passed: !overlapBlocked,
+      window: run.policy.overlapWindow,
+      checkedCount: comparisons.length,
+      comparisons: comparisons.filter((c) => c.blocked || c.prefixOverlap >= 0.35 || c.shingleOverlap >= 0.35),
+    },
+    repairInstructions: [
+      ...(lengthError ? [{ id: "L1", severity: "high", rule: lengthStatus, problem: lengthError, fixDirection: lengthStatus === "too_short" ? "紧接结尾补写本章缺口至 2000–2500 字" : "收紧重复描写至 2000–2500 字" }] : []),
+      ...overlapRepairs,
+      ...(style.repairInstructions ?? []),
+    ],
+    hint: passed
+      ? "预检全过；直接切换冷眼验收轮次产 critic.json 并运行 auto-volume submit。"
+      : "预检未过；按 repairInstructions 一次改完后重跑 precheck。",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// sync-upload：审查修稿后一键同步上传版 TXT、对照表、run 指标与状态哈希
+// ---------------------------------------------------------------------------
+
+export async function autoSyncUpload(novelDir, opts = {}, deps = {}) {
+  const { state, layout, run } = await resolveRun(novelDir, opts);
+  const rawChapters = typeof opts.chapters === "string" && opts.chapters.trim()
+    ? opts.chapters.split(/[,\s]+/).map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0)
+    : [];
+  const fallbackChapters = [];
+  if (rawChapters.length === 0 && run.lastPendingFix) {
+    for (const f of [...(run.lastPendingFix.blockingFindings ?? []), ...(run.lastPendingFix.mediumFindings ?? [])]) {
+      const m = String(f?.path ?? "").match(/(\d+)/);
+      if (m) fallbackChapters.push(Number(m[1]));
+    }
+  }
+  const chapters = [...new Set(rawChapters.length ? rawChapters : fallbackChapters)].sort((a, b) => a - b);
+  if (!chapters.length) {
+    throw new CliError("INVALID_ARGS", "用法: auto-volume sync-upload <novel-dir> --chapters 13,17,18（未传且无 lastPendingFix 时无法推断章节）", undefined, 2);
+  }
+  const diskFiles = await listNovelDiskFiles(novelDir, layout);
+  const collected = await collectEntityNames(novelDir, { state, layout });
+  const synced = [];
+  const styleWarnings = [];
+
+  for (const ch of chapters) {
+    const chRel = layout.findChapterRel(diskFiles, ch);
+    if (!chRel) throw new CliError("CHAPTER_NOT_FOUND", `未找到第 ${ch} 章内部正文文件。`, { chapter: ch }, 2);
+    const raw = await readFile(path.join(novelDir, chRel), "utf8");
+    const plainBody = toPlainUploadBody(raw, ch);
+    if (!plainBody) throw new CliError("UPLOAD_BODY_EMPTY", `第 ${ch} 章剥壳后正文为空。`, { chapter: ch }, 2);
+    const existingRec = run.chapters.find((c) => c.chapter === ch);
+    let title = existingRec?.title ?? "";
+    if (!title) {
+      const h = stripFrontmatter(raw).split(/\r?\n/).find((line) => /^#{1,6}\s*第\s*\d+\s*章/.test(line));
+      title = (h ?? "").replace(/^#{1,6}\s*第\s*\d+\s*章\s*/, "").trim();
+    }
+    const titleChars = Array.from(title).length;
+    const volDirRel = `${FANQIE_UPLOAD.uploadDirName}/${run.volumeName}`;
+    const fileName = `第${pad3(ch)}章_${title}.txt`;
+    const firstLine = `第${ch}章 ${title}`;
+    const uploadAbs = path.join(novelDir, ...volDirRel.split("/"), fileName);
+    await mkdir(path.dirname(uploadAbs), { recursive: true });
+    await atomicWrite(uploadAbs, `${firstLine}\n\n${plainBody}\n`);
+    await upsertUploadTable(novelDir, {
+      volumeFolder: run.volumeName,
+      chapter: ch,
+      title,
+      titleChars,
+      chars: plainBody.replace(/\s+/g, "").length,
+      fileName,
+      firstLine,
+    });
+    const style = analyzeProseStyle(plainBody, 3, [], {
+      workplace: isWorkplaceGenre(state.genre),
+      names: collected.names,
+      chapter: ch,
+    });
+    if (style.warnings.length) styleWarnings.push({ chapter: ch, warnings: style.warnings });
+    if (existingRec) {
+      existingRec.chars = style.charCount;
+      existingRec.dashHits = style.dashHits;
+      existingRec.dialogueChars = style.dialogueChars;
+      existingRec.dialogueRatio = style.dialogueRatio;
+      existingRec.lengthStatus = style.lengthStatus;
+    }
+    synced.push({ chapter: ch, uploadPath: `${volDirRel}/${fileName}`, chars: style.charCount, warnings: style.warnings.length });
+  }
+
+  if (typeof deps.syncHashes === "function") {
+    await deps.syncHashes(novelDir, {});
+  }
+  const audit = await auditUpload(novelDir, state, layout, {
+    final: false,
+    onlyChapters: chapters,
+    chapterStats: buildChapterStatsMap(run),
+  });
+  run.lastAudit = summarizeAudit(audit);
+  await writeRun(novelDir, run);
+
+  return {
+    ok: true,
+    syncedChapters: synced,
+    styleWarnings,
+    auditPassed: audit.passed,
+    audit: run.lastAudit,
+    hint: "上传版、对照表与哈希已同步；立即重跑同范围 auto-volume review，不要停下来问作者。",
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1437,14 +1677,52 @@ export async function autoReview(novelDir, opts = {}, deps = {}) {
 
   if (!passed) {
     const blocking = verified.filter((v) => v.severity === "critical" || v.severity === "high");
-    blockRun(run, "REVIEW_BLOCKED", `第 ${from}–${to} 章复审发现 ${blocking.length} 项 critical/high 问题，自动运行阻断，等待作者处理。`, {
+    const mediumFindings = verified.filter((v) => v.severity === "medium");
+    const fixKey = `${scope}:${from}-${to}`;
+    const maxReviewFix = Number(run.policy.maxReviewFix ?? DEFAULT_MAX_REVIEW_FIX);
+    const fixAttempt = Number(run.reviewFixAttempts?.[fixKey] ?? 0) + 1;
+    const allowAutoFix = run.policy.autoFixReview !== false && opts["no-auto-fix-review"] !== true && fixAttempt <= maxReviewFix;
+    run.lastReview = { scope, from, to, passed, counts, reportPath: jsonRel };
+
+    if (allowAutoFix) {
+      run.reviewFixAttempts[fixKey] = fixAttempt;
+      run.status = "running";
+      run.pausedReason = null;
+      run.cursor.stage = "fix_review";
+      run.lastIssues = blocking.map((v) => `[${v.severity}] ${v.path}：${v.explanation || v.excerpt}`);
+      run.lastPendingFix = { scope, from, to, attempt: fixAttempt, maxReviewFix, reportPath: jsonRel, reportMdPath: mdRel, blockingFindings: blocking, mediumFindings };
+      await writeRun(novelDir, run);
+      return {
+        ok: true,
+        passed: false,
+        action: "fix_review",
+        status: run.status,
+        autoFixAllowed: true,
+        reviewFixAttempt: fixAttempt,
+        maxReviewFix,
+        scope,
+        from,
+        to,
+        counts,
+        droppedFindings: dropped.length,
+        verifiedFindings: verified.length,
+        reportPath: jsonRel,
+        reportMdPath: mdRel,
+        blockingFindings: blocking,
+        mediumFindings,
+        message: `复审发现 ${blocking.length} 项 critical/high（及 ${mediumFindings.length} 项 medium）；已进入自动修复（第 ${fixAttempt}/${maxReviewFix} 轮），无需询问作者。`,
+        hint: "不要停下来提示或截断：直接按 blockingFindings（及安全 medium 项）修改对应章节正文（涉及人物生死/CP/结局或 replan 才停），随后调用 auto-volume sync-upload 同步上传版/对照表/哈希，并立即重跑同范围 auto-volume review。",
+      };
+    }
+
+    run.lastPendingFix = null;
+    blockRun(run, "REVIEW_BLOCKED", `第 ${from}–${to} 章复审发现 ${blocking.length} 项 critical/high 问题（已达自动修复上限或关闭自动修复），自动运行阻断，等待作者处理。`, {
       issues: blocking.map((v) => `[${v.severity}] ${v.path}：${v.explanation || v.excerpt}`),
       scope,
       from,
       to,
       reportPath: jsonRel,
     });
-    run.lastReview = { scope, from, to, passed, counts, reportPath: jsonRel };
     await writeRun(novelDir, run);
     return {
       ok: true,
@@ -1465,6 +1743,9 @@ export async function autoReview(novelDir, opts = {}, deps = {}) {
     };
   }
 
+  const fixKey = `${scope}:${from}-${to}`;
+  if (run.reviewFixAttempts && fixKey in run.reviewFixAttempts) delete run.reviewFixAttempts[fixKey];
+  run.lastPendingFix = null;
   run.status = "running";
   run.pausedReason = null;
   run.lastIssues = [];
