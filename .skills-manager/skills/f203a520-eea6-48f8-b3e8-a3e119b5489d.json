@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "f203a520-eea6-48f8-b3e8-a3e119b5489d",
+  "path": "ani-novel-draft",
+  "path_key": "ani-novel-draft",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/ani-novel-skill/tree/main/skills/ani-novel-draft",
+    "subpath": "skills/ani-novel-draft",
+    "branch": "main",
+    "revision": "97b170e52dfc17dd027a4b4414f4dfbf5a27c616"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "d9f9c4e0-58cc-40dd-acd9-1b46fd0ee22e",
+  "path": "ani-novel-router",
+  "path_key": "ani-novel-router",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/ani-novel-skill/tree/main/skills/ani-novel-router",
+    "subpath": "skills/ani-novel-router",
+    "branch": "main",
+    "revision": "97b170e52dfc17dd027a4b4414f4dfbf5a27c616"
+  }
+}

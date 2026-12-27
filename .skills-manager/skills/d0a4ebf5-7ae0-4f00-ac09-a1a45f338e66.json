@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "d0a4ebf5-7ae0-4f00-ac09-a1a45f338e66",
+  "path": "ani-novel-auto",
+  "path_key": "ani-novel-auto",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/ani-novel-skill/tree/main/skills/ani-novel-auto",
+    "subpath": "skills/ani-novel-auto",
+    "branch": "main",
+    "revision": "97b170e52dfc17dd027a4b4414f4dfbf5a27c616"
+  }
+}

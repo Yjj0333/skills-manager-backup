@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "f2dcce30-280a-46ca-92c6-228cd7b72c61",
+  "path": "ani-novel-plan",
+  "path_key": "ani-novel-plan",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/ani-novel-skill/tree/main/skills/ani-novel-plan",
+    "subpath": "skills/ani-novel-plan",
+    "branch": "main",
+    "revision": "97b170e52dfc17dd027a4b4414f4dfbf5a27c616"
+  }
+}

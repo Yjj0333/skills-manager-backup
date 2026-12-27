@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "c1daefaa-6f58-4f8d-a698-bf522536cb5d",
+  "path": "ani-novel-deconstruct",
+  "path_key": "ani-novel-deconstruct",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/ani-novel-skill/tree/main/skills/ani-novel-deconstruct",
+    "subpath": "skills/ani-novel-deconstruct",
+    "branch": "main",
+    "revision": "97b170e52dfc17dd027a4b4414f4dfbf5a27c616"
+  }
+}

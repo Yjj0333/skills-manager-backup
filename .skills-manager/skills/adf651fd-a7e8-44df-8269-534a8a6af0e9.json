@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "adf651fd-a7e8-44df-8269-534a8a6af0e9",
+  "path": "ani-novel-publish",
+  "path_key": "ani-novel-publish",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/ani-novel-skill/tree/main/skills/ani-novel-publish",
+    "subpath": "skills/ani-novel-publish",
+    "branch": "main",
+    "revision": "97b170e52dfc17dd027a4b4414f4dfbf5a27c616"
+  }
+}

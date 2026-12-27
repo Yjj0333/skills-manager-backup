@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "a21c9170-940a-454c-adf6-fa0ec07d4443",
+  "path": "ani-market-radar",
+  "path_key": "ani-market-radar",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/ani-novel-skill/tree/main/skills/ani-market-radar",
+    "subpath": "skills/ani-market-radar",
+    "branch": "main",
+    "revision": "97b170e52dfc17dd027a4b4414f4dfbf5a27c616"
+  }
+}
