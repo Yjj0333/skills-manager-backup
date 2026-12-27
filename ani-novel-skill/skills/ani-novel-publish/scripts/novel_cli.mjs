@@ -105,6 +105,7 @@ import { cleanDraft } from "./lib/draft-cleaning.mjs";
 import { PROMPT_CONTRACT_VERSION, buildGachaPrompt, buildGoldenThreeAuditPrompt, buildPromptContract } from "./lib/prompt-contracts.mjs";
 import { applyVerifierToCritic } from "./lib/verifier.mjs";
 import { getDraftSnapshot, listDraftSnapshots, saveDraftSnapshot } from "./lib/draft-snapshots.mjs";
+import { exportLaobaiProject, validateLaobaiBackup } from "./lib/laobai-export.mjs";
 import { describeRuleCards, getEnabledRuleCards, parseRuleCardIdList, resolveRuleCardPreset } from "./lib/rule-cards.mjs";
 import {
   autoAbort,
@@ -159,6 +160,7 @@ export {
   createAdaptationProposal,
   createTransaction,
   diagnoseTension,
+  exportLaobaiProject,
   diffSnapshots,
   getLayout,
   getDraftSnapshot,
@@ -187,6 +189,7 @@ export {
   setStyleSample,
   transitionAdaptationStatus,
   validateAdaptationObject,
+  validateLaobaiBackup,
   validateAndNormalizeSummary,
 };
 
@@ -200,7 +203,7 @@ const COMMAND_LIST = [
   "rule-cards", "style-rules",
   "diagnose-tension", "verify-evidence", "split-reference", "radar-score",
   "fanqie-publish",
-  "adapt-proposal", "approve-adaptation", "stats", "export-txt",
+  "adapt-proposal", "approve-adaptation", "stats", "export-txt", "export-laobai-json",
   "market-scan", "market-status", "market-history", "market-context",
   "market-save-summary", "market-quickstart", "market-export-html",
 ].join(", ");
@@ -1541,6 +1544,17 @@ async function cmdExportTxt(positional, flags) {
   return { ok: true, layout: layout.name, exportPath: outPath, chapterCount: count, chars: merged.length };
 }
 
+async function cmdExportLaobaiJson(positional, flags) {
+  if (positional.length !== 1) {
+    throw new CliError("INVALID_ARGS", "用法: export-laobai-json <novel-dir> [--out <out.json>] [--channel male|female] [--mode 完本模式|连载模式|半连载模式|短篇模式]");
+  }
+  return exportLaobaiProject(path.resolve(positional[0]), {
+    out: flags.out,
+    channel: flags.channel,
+    mode: flags.mode,
+  });
+}
+
 async function cmdMarketScan(positional, flags) {
   if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: market-scan <dir> [--platforms p1,p2] [--sources s1,s2] [--fanqie-scope full|quick] [--fanqie-channel all|male|female] [--fanqie-boards all|new|reading] [--fanqie-categories id1,名2] [--concurrency 4] [--refresh-cache] [--limit 30] [--timeout 15000] [--from-file <path>] [--html] [--in-place]");
   const paths = await resolveMarketPaths(path.resolve(positional[0]), { inPlace: Boolean(flags["in-place"]) });
@@ -1745,6 +1759,7 @@ const COMMANDS = {
   "approve-adaptation": cmdApproveAdaptation,
   stats: cmdStats,
   "export-txt": cmdExportTxt,
+  "export-laobai-json": cmdExportLaobaiJson,
   "market-scan": cmdMarketScan,
   "market-status": cmdMarketStatus,
   "market-history": cmdMarketHistory,

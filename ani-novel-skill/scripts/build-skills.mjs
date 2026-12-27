@@ -31,7 +31,7 @@ export function countSkillMdChars(text) {
 
 const NOVEL_LIBS = [
   "common.mjs", "simple-yaml.mjs", "tension.mjs", "platform-rules.mjs",
-  "custom-style-rules.mjs", "prose-style.mjs", "novel-store.mjs", "entity-names.mjs",
+  "custom-style-rules.mjs", "prose-style.mjs", "novel-store.mjs", "laobai-export.mjs", "entity-names.mjs",
   "upload-audit.mjs", "fanqie-publish.mjs", "auto-volume.mjs", "draft-cleaning.mjs",
   "draft-snapshots.mjs", "prompt-contracts.mjs", "rule-cards.mjs", "verifier.mjs",
   "deconstruction.mjs", "market-radar.mjs", "workflow-next.mjs",

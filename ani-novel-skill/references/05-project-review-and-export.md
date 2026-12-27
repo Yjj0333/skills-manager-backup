@@ -131,6 +131,22 @@ reviewedAt: "<完成时的UTC ISO 8601时间>"
   node <skill_dir>/scripts/novel_cli.mjs export-txt <novel-dir>
   ```
 
+### 码字老白写书台工程备份（JSON）
+
+只有作者明确要求“导入码字老白 / 导出老白工程备份”时才执行本导出；它不参与章节验收，不改动原稿、台账、状态文件或番茄上传版。完整模式：
+
+```bash
+node <skill_dir>/scripts/novel_cli.mjs export-laobai-json <novel-dir> [--out <文件.json>] [--channel male|female] [--mode 完本模式|连载模式|半连载模式|短篇模式]
+```
+
+- 输出为写书台可导入的 `laobai.writer.project` v1 包装：`{format, version, exportedAt, project, history}`。`history` 固定 `[]`；`project.id` 每次导出新生成；实际导入时网站会另建独立副本并给书名加“（导入副本）”。
+- 只导出已提交的第 1 至 `nextChapter - 1` 章；`title`/`content`/`beat` 写入 `chapters[]`。`content` 来自 `02_正文` / `chapters` 的稳定稿，会剥离顶部 frontmatter 与 `## 第N章` 标题；`beat` 按章号从卷计划 `## 第 N 章` 章节卡提取（短篇可回退到总纲/蓝图）。
+- 字段映射：`state.title` → `title`；`scope: short` → `mode: 短篇模式`；长篇默认 `完本模式`，可用 `--mode` 指定。`channel` 优先用 `--channel`／`state.channel`，其次从蓝图中的男频/女频字样推断，无法判断时默认 `male` 并给出 warning。`synopsis` 取总纲/蓝图的“一句话故事（Premise）”；`settings` 汇总世界观、总纲/蓝图、`ledger.worldRules` 与 `ledger.decisions`；`outline` 由各分卷计划生成带 `（第X-Y章）` 范围的卷标题，缺失时回退总纲。
+- 人物：`00_设定/人物/*.md` 或 `book/characters/*.md` → `characters[]`（`name / role / aliases / desc`）；人物卡长期设计写入 `desc`，如有对应账本人物，再追加其当前目标、状态、知情、关系、持有和能力。账本中有但缺人物卡的角色也会按账本生成。
+- 伏笔：`ledger.openThreads[]` → `foreshadows[]`（`text`，`ch = introducedChapter`，`done = (status === "resolved")`），并保留 `kind / status / dueFrom / dueTo` 扩展字段。`storyMemory` 依次汇总章节 `summary`、账本 `timeline`、`worldFacts`、`continuity`；`.ani-novel/ideas.md` → `memo`。
+- 只读自检：导出前按写书台导入合同校验字段类型、章节号唯一和 `history` 结构；输出超过 20MB 拒绝写文件，超过约 8MB 给出云同步提示。张力曲线、Critic 报告、规则卡、草稿快照等过程资产不进入网站工程，仍保留在原 ANI 目录。
+- 默认输出到当前布局的导出目录（Obsidian：`04_资料与审查/exports/<书名>_工程备份.json`；Standard：`exports/<书名>_工程备份.json`）。`--out` 必须是 `.json`。纯文本 TXT 导入网站只会得到正文，要保留设定、人物、伏笔和细纲必须用本 JSON。
+
 ## 五、番茄上传版（`fanqie-publisher` 自动分卷）导出与交付前自检
 
 新书、新章节默认按本节同步生成番茄上传版；本节是**发布形态转换与交付门禁**，不替代 `check-style`、`check-overlap` 与独立 Critic，也不得用来绕过 04 的去 AI 味红线或 `commit-chapter`。

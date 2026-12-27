@@ -21,7 +21,7 @@ description: >-
 
 1. 番茄路线和卡档按 [10](./references/10-fanqie-signing-and-publishing.md) 核对作者账号、长短篇与目标字数，保留跨档余量。检查投稿前必查九条、职场类专项、开篇冲突与末页闭环。黄金三章诊断归 Draft。
 2. `05_番茄上传版/第N卷 卷名/第NNN章_短标题.txt` 只放分卷和单章 UTF-8 纯文本。首行为“第N章 短标题”，空行后正文，标题 4–10 字、硬上限 12。辅助对照表、脚本、合并文件放 `06_发布辅助/`，禁止污染扫描目录。
-3. `audit-upload <目录>` 检查标题、章序、正文、风格和目录隔离，核对内部稳定稿及对照表。按 `repairInstructions` 修复后复查，只有通过并人工抽检后才可交付。按需 `export-txt` 导出无 frontmatter 完本。
+3. `audit-upload <目录>` 检查标题、章序、正文、风格和目录隔离，核对内部稳定稿及对照表。按 `repairInstructions` 修复后复查，只有通过并人工抽检后才可交付。按需 `export-txt` 导出无 frontmatter 完本。作者要把整本工程导入“码字老白·写书台”时，执行 `export-laobai-json <目录> [--channel male|female] [--mode 完本模式|连载模式|半连载模式|短篇模式] [--out <文件.json>]`，生成 `laobai.writer.project` v1 备份；该命令只读原稿、只新增导出文件，映射与限制见 [05](./references/05-project-review-and-export.md)。
 4. 终卷审查通过且作者明确确认后才 `set-phase <目录> --phase completed`，执行 `audit-upload <目录> --final`。卷末运行报告本身不代表全书完结。
 
 ## 番茄真实发布

@@ -181,6 +181,9 @@ node scripts/novel_cli.mjs adapt-proposal ./my-obsidian-book --input ./proposal.
 node scripts/novel_cli.mjs approve-adaptation ./my-obsidian-book --id <id> --action approve
 node scripts/novel_cli.mjs export-txt ./my-obsidian-book
 
+# 导出码字老白·写书台可导入的单书工程备份 JSON（只读原稿）
+node scripts/novel_cli.mjs export-laobai-json ./my-obsidian-book --channel male --mode 连载模式
+
 # 热门题材雷达与两步式扫榜分析（固定写入当前项目市场雷达目录）
 node scripts/novel_cli.mjs market-scan ./my-obsidian-book --html
 node scripts/novel_cli.mjs market-status ./my-obsidian-book
