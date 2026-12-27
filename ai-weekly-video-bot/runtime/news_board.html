@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>选题室 · AI WEEKLY</title>
+<style>
+:root{--ink:#182f33;--soft:#607676;--paper:#f4f5f0;--line:#d9e0dc;--teal:#006f65;--aqua:#adf3d3;--white:#fff}
+*{box-sizing:border-box}body{font:14px/1.6 system-ui,"Microsoft Yahei",sans-serif;color:var(--ink);margin:0;background:var(--paper);padding-bottom:100px}header{background:#112f33;color:white;padding:28px 4vw 25px;position:relative;overflow:hidden}header:after{content:"";position:absolute;inset:0 0 0 58%;background:repeating-radial-gradient(ellipse at 110% 150%,transparent 0 12px,#80e7c51c 13px 14px);pointer-events:none}header>*,main,nav,.bottom{max-width:1660px;margin:auto;position:relative;z-index:1}
+.brand,.row,.bottom,.tools{display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{justify-content:start;color:var(--aqua);font:700 12px monospace;letter-spacing:2px}.brand svg{color:var(--aqua)}h1{font-size:29px;margin:10px 0;letter-spacing:1px}.meta{font:12px/1.7 monospace;color:#bcceca;word-break:break-all}.stats{display:grid;grid-template-columns:repeat(5,1fr);margin-top:18px;border-top:1px solid #ffffff30;padding-top:16px}.stats div+div{border-left:1px solid #ffffff26;padding-left:2vw}.stats b{display:block;font:600 30px/1.25 monospace;color:#fff}.stats div:nth-child(2) b{color:var(--aqua)}.stats span{color:#c2d6d2;font-size:12px}
+nav{padding:18px 0;display:flex;overflow:auto;gap:5px}.shell{padding:0 4vw}button,input,select{color:inherit;font:inherit;cursor:pointer;background:white;border:1px solid var(--line);padding:9px 13px;border-radius:8px}button:hover,select:hover{border-color:var(--teal)}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #29b297}button:disabled{opacity:.48;cursor:default}nav button{white-space:nowrap;background:none;border-color:transparent;font-weight:600}nav button.active,.solid{background:var(--teal);color:white}nav small{margin-left:6px;opacity:.75}main{display:grid;grid-template-columns:204px minmax(0,1fr);gap:25px}aside{display:flex;flex-direction:column;gap:14px;border-right:1px solid var(--line);padding-right:20px;align-self:start}aside label{color:var(--soft);font-size:12px;font-weight:600}aside select,aside input{width:100%;display:block;margin-top:5px;font-size:14px;font-weight:400;color:var(--ink);padding:10px}input{cursor:text}.tools{margin-bottom:14px}h2{font-size:18px;margin:0}small,.muted{color:var(--soft);font-size:12px}nav small{color:inherit}#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:15px;align-items:start}
+article{padding:19px;border:1px solid var(--line);background:white;border-radius:14px;box-shadow:0 3px 6px #20373304;min-width:0;overflow-wrap:anywhere}article.picked{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal);background:#f7fffb}article:hover{box-shadow:0 6px 20px #163c3410}.id{font:700 13px monospace;color:var(--teal)}article label{cursor:pointer;display:flex;align-items:center;gap:8px}input[type=checkbox]{width:19px;height:19px;margin:0;accent-color:var(--teal);cursor:pointer}.score{font:700 20px monospace;color:var(--teal)}.tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:13px}.tag{font-size:12px;background:#edf2ef;border-radius:5px;padding:3px 7px}.green{background:#d9f7e9;color:#096b57}.amber{background:#fff0d6;color:#805003}h3{font-size:18px;line-height:1.5;margin:11px 0 5px}p{margin:10px 0}.shot{background:#f2f6f5;padding:10px 12px;border-left:3px solid #57b4a3;border-radius:4px;font-size:13px}.shot b{color:var(--teal);margin-right:8px}.numbers{border-top:1px solid var(--line);padding-top:12px;margin:14px 0 12px;font-size:12px;color:var(--soft)}.numbers b{color:var(--ink);font-weight:600}a,summary{color:var(--teal);text-decoration:none;cursor:pointer}a:hover{text-decoration:underline}details{margin-top:10px;font-size:13px}details a{display:block;margin:7px 0}footer{position:fixed;bottom:0;width:100%;z-index:5;background:#fff;border-top:1px solid var(--line);padding:14px 4vw;box-shadow:0 -6px 20px #19363209}.bottom{justify-content:flex-start}.grow{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#note{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:#112f33;color:#fff;max-width:85vw;max-height:35vh;overflow:auto;padding:12px 20px;border-radius:10px;z-index:10;user-select:all}#note:empty{display:none}.empty{padding:50px 14px;text-align:center;background:white;border-radius:12px;grid-column:1/-1}
+@media(max-width:810px){main{grid-template-columns:1fr;gap:15px}aside{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:0;padding:0;gap:7px}aside label:first-child{grid-column:span 2}aside .muted{display:none}.stats b{font-size:22px}.stats span{font-size:11px}.bottom{gap:6px;flex-wrap:wrap}.bottom button{padding:8px;font-size:12px}header .row{display:block}h1{font-size:22px}.meta{font-size:11px}aside select,aside input{padding:8px 3px}#chosen{display:none}.bottom strong{margin-right:auto}body{padding-bottom:118px}#note{bottom:115px}}
+</style></head><body>
+<header><div class="brand"><svg width="25" height="20" viewBox="0 0 25 20" aria-hidden="true"><path d="M0 18L10 1h5L5 18zm9 0L19 1h5L14 18z" fill="currentColor"/></svg>AI WEEKLY / 05</div>
+<div class="row"><h1>本周 AI 选题室</h1><div class="meta" id="stamp"></div></div><div class="stats" id="stats"></div></header>
+<div class="shell"><nav id="tabs" aria-label="选题专区"></nav><main><aside id="filters"><label>搜索<input id="query" type="search" placeholder="模型、标题、编号…"></label></aside>
+<section><div class="tools"><h2 id="count"></h2><select aria-label="排序" id="sort"><option value="score">综合推荐</option><option value="visual">画面评分</option><option value="heat">热度增长</option><option value="latest">最新发布</option></select></div><div id="cards"></div></section></main></div>
+<footer><div class="bottom"><strong id="total"></strong><span class="muted grow" id="chosen"></span><button id="clear">清空</button><button id="export">导出 JSON</button><button class="solid" id="copy">复制编号</button></div></footer>
+<div id="note" role="status"></div>
+<script type="application/json" id="dataset">%%DATA%%</script>
+<script>
+"use strict";
+const get=id=>document.getElementById(id), data=JSON.parse(get("dataset").textContent), events=data.events, selected=new Set();
+const node=(tag,text,cls)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x};
+const append=(to,tag,text,cls)=>{const n=node(tag,text,cls);to.append(n);return n};
+const link=(to,url,text)=>{try{const u=new URL(url);if(!["https:","http:"].includes(u.protocol)||u.username||u.password)return;const n=append(to,"a",text);n.href=u.href;n.target="_blank";n.rel="noopener noreferrer";}catch{}};
+const guide=e=>data.guides[e.id]||{}, label=k=>data.labels[k]||k, unique=a=>[...new Set(a)].sort();
+const sections={"综合推荐":e=>e.recommended,"国产模型":e=>e.domestic.length,"高画面价值":e=>e.high_visual,"热度上升":e=>e.rising,"开源项目":e=>e.sources.some(s=>["opensource","activity"].includes(s.kind)),"前沿研究":e=>e.sources.some(s=>s.kind==="paper"||/research|论文|bench|研究/i.test(s.source+" "+s.title)),"全部事件":()=>true,"已选收藏":e=>selected.has(e.id)};
+let current="综合推荐";
+get("stamp").textContent=data.run_id+"  /  "+data.fetched_at.slice(0,16).replace("T"," ")+" UTC  /  离线版";
+for(const [k,n] of Object.entries({"抓取线索":data.article_count,"聚合事件":events.length,"国产事件":events.filter(sections["国产模型"]).length,"高画面价值":events.filter(sections["高画面价值"]).length,"热度上升":events.filter(e=>e.rising).length})){
+ const stat=append(get("stats"),"div");append(stat,"b",n);append(stat,"span",k)
+}
+const controls=[];
+function filter(title,values,match){
+ const l=append(get("filters"),"label",title),s=append(l,"select");s.setAttribute("aria-label",title);
+ for(const v of ["",...values])s.add(new Option(v||"不限",v));
+ controls.push(e=>!s.value||match(e,s.value));s.onchange=render;
+}
+filter("分类",unique(events.map(e=>label(e.kind))),(e,v)=>label(e.kind)===v);
+filter("厂商",unique(events.flatMap(e=>e.vendors)),(e,v)=>e.vendors.includes(v));
+filter("发布时间",["24 小时内","3 天内","7 天内"],(e,v)=>Date.parse(data.fetched_at)-Date.parse(e.published_at)<=3600000*({"24 小时内":24,"3 天内":72,"7 天内":168})[v]);
+filter("画面类型",["视频","互动体验","效果对比","原理图表","待核实","画面线索"],(e,v)=>e.evidence.some(x=>x.type===v)||e.visual_state===v||(v==="画面线索"&&e.hint));
+filter("信源",unique(events.flatMap(e=>e.sources.map(s=>s.source))),(e,v)=>e.sources.some(s=>s.source===v));
+const reset=append(get("filters"),"button","重置筛选");
+reset.onclick=()=>{get("query").value="";for(const sel of document.querySelectorAll("aside select"))sel.value="";render()};
+append(get("filters"),"div","本期检查 "+data.page_count+" 页，成功 "+data.checked+" 页。画面分只依据公开 HTML 的素材标记。35 分以上列入高画面价值。热度首次记录显示暂无基线。","muted");
+append(get("filters"),"div","请选择后复制编号或导出文件。关闭页面前请保存选择。","muted");
+const metricNames={stars:"Star",points:"HN 积分",comments:"HN 评论",upvotes:"论文点赞",reports:"新增报道来源"};
+function card(e){
+ const g=guide(e),a=node("article",undefined,selected.has(e.id)?"picked":""),r=append(a,"div",undefined,"row"),l=append(r,"label"),box=append(l,"input");
+ box.type="checkbox";box.checked=selected.has(e.id);box.setAttribute("aria-label","选择 "+e.id);
+ append(l,"b",e.id,"id");append(l,"small",e.published_at.slice(5,10));
+ const score=append(r,"span");append(score,"small","综合 ");append(score,"b",e.score.toFixed(1),"score");
+ box.onchange=()=>{if(box.checked)selected.add(e.id);else selected.delete(e.id);a.classList.toggle("picked",box.checked);if(current==="已选收藏")render();else statusBar()};
+ const tags=append(a,"div",undefined,"tags");append(tags,"span",label(e.kind),"tag");
+ for(const vendor of e.vendors.slice(0,2))append(tags,"span",vendor,"tag green");
+ if(e.action!=="讨论")append(tags,"span",e.action,"tag");
+ if(e.hint&&!e.evidence.length)append(tags,"span","画面线索","tag amber");
+ append(a,"h3",g.title||e.title);
+ if(g.title&&g.title!==e.title)append(a,"div",e.title,"muted");
+ append(a,"p",g.angle||e.sources[0].summary?.slice(0,125)||"查看原文，核对事件发生时间和主体。");
+ const shot=append(a,"p",undefined,"shot");append(shot,"b","镜头");shot.append(g.shot||(e.evidence.length?"聚焦原文中的"+e.evidence[0].type+"，标出关键细节。":"从原文标题切入，放大关键段落。"));
+ const line=append(a,"div",undefined,"row numbers");
+ append(line,"b","画面 "+(e.visual??"待核实"));append(line,"span",e.heat==null?"暂无基线":(e.rising?"热度 ↑ ":"热度 ")+e.heat);
+ link(line,e.url,"主链接 ↗");
+ const d=append(a,"details");append(d,"summary",e.sources.length+" 条报道 · 证据与热度");
+ for(const s of e.sources){link(d,s.url,s.source+" · "+s.title);for(const m of s.mentions||[])link(d,m.url,m.source+" · "+m.title)}
+ for(const x of e.evidence)link(d,x.url,x.type+" · "+x.reason);
+ for(const x of e.changes) append(d,"div",metricNames[x.metric]+" "+(x.delta>0?"+":"")+x.delta+"（"+x.per_day+" / 天）","muted");
+ if(e.related.length)append(d,"div","相关选题 "+e.related.join(" · "),"muted");
+ return a
+}
+function statusBar(){
+ get("total").textContent="已选 "+selected.size+" 项";get("chosen").textContent=[...selected].join(" / ");
+ for(const id of ["clear","copy","export"])get(id).disabled=!selected.size;
+ get("tabs").replaceChildren();
+ for(const [name,pred] of Object.entries(sections)){
+  const b=append(get("tabs"),"button",name,current===name?"active":"");b.setAttribute("aria-pressed",current===name);
+  append(b,"small",events.filter(pred).length);b.onclick=()=>{current=name;render()}
+ }
+}
+function render(){
+ const term=get("query").value.trim().toLowerCase(),key=get("sort").value;
+ let rows=events.filter(e=>sections[current](e)&&controls.every(test=>test(e))&&(!term||[e.id,e.vendors.join(" "),...Object.values(guide(e)),...e.sources.flatMap(s=>[s.title,s.source,s.summary])].join(" ").toLowerCase().includes(term)));
+ if(key!=="score")rows.sort((a,b)=>key==="latest"?Date.parse(b.published_at)-Date.parse(a.published_at):(b[key]??-1)-(a[key]??-1));
+ get("count").textContent=current+" · "+rows.length;
+ get("cards").replaceChildren(...rows.map(card));
+ if(!rows.length)append(get("cards"),"div",current==="热度上升"?"暂无可比的上升记录，下一次抓取会继续比较。":"这里暂时没有选题。请切换专区或重置筛选。","empty");
+ statusBar();
+}
+get("sort").onchange=render;get("query").oninput=render;
+get("clear").onclick=()=>{selected.clear();render()};
+function selection(){return {run_id:data.run_id,edition:data.edition,ids:[...selected]}}
+get("copy").onclick=async()=>{
+ const s=selection(),str=s.run_id+"@"+s.edition+" "+s.ids.join(" ");
+ try{await navigator.clipboard.writeText(str);get("note").textContent="编号已复制";setTimeout(()=>get("note").textContent="",1800)}
+ catch{get("note").textContent=str;get("note").onclick=()=>get("note").textContent=""}
+};
+get("export").onclick=()=>{
+ const blob=new Blob([JSON.stringify(selection(),null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(blob),a=node("a");a.download="selection.json";a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)
+};
+render();
+</script></body></html>

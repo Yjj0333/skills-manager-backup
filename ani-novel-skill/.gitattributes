@@ -1,0 +1,3 @@
+# Normalize text files to LF on every platform so SKILL.md character budgets
+# stay deterministic (Windows core.autocrlf=true must not add CR characters).
+* text=auto eol=lf

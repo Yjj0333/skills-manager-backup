@@ -84,10 +84,20 @@ def _handle_fetch_weekly(run: dict[str, Any], run_dir: Path, stage: dict[str, An
         "--mode", "weekly",
         "--hours", str(run["inputs"].get("hours", 168)),
         "--history", str(WORKSPACE_ROOT / "output" / "state" / "history.json"),
+        "--with-fallbacks",
+        "--candidates-out", str(run_dir / "news_candidates.md"),
         "--out", str(out),
     ]
+    if run["inputs"].get("public_only"):
+        argv.append("--public-only")
     log = _run_logged("intake", run_dir, argv, timeout=420)
-    return _paths(run_dir, ["raw_pulse.json"]), f"log={safe_relative_to(log, run_dir)}"
+    if "news_events.json" in stage["outputs"]:
+        from .news_board import intake
+        data = intake(run_dir, run["run_id"], WORKSPACE_ROOT / "output" / "state" / "news_metrics")
+        # The board, guide and markdown are rebuildable views, separate from immutable intake evidence.
+        _paths(run_dir, ["news_candidates.md", "news_guide.json", "news_board.html"])
+        return _paths(run_dir, ["raw_pulse.json", "news_events.json"]), f"events={len(data['events'])} log={safe_relative_to(log, run_dir)}"
+    return _paths(run_dir, ["raw_pulse.json", "news_candidates.md"]), f"log={safe_relative_to(log, run_dir)}"
 
 
 def _handle_fetch_github(run: dict[str, Any], run_dir: Path, stage: dict[str, Any]) -> tuple[list[Path], str]:

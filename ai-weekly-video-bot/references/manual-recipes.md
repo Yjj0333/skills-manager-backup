@@ -12,7 +12,8 @@ python "<bot-root>\scripts\preflight_env.py" --for "mode=weekly,publish=douyin,y
 python "<bot-root>\scripts\video_bot.py" lock-upstreams
 
 # 抓取 / 原文提纯
-python "<bot-root>\scripts\fetch_news.py" --mode weekly --hours 168 --out "<run>\raw_pulse.json"
+python "<bot-root>\scripts\fetch_news.py" --mode weekly --hours 168 --public-only --history "<bot-root>\..\output\state\history.json" --out "<run>\raw_pulse.json" --candidates-out "<run>\news_candidates.md"
+# 上面仅使用公开源。允许调用原有 Pulse 时用 --with-fallbacks 替换 --public-only。
 python "<bot-root>\scripts\fetch_news.py" --extract-url "<URL>" --extract-out "<run>\extracted_1.md"
 python "<bot-root>\scripts\fetch_news.py" --mode github --hours 168 --top-repos 5 --out "<run>\github_candidates.json"
 

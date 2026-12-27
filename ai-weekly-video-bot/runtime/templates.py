@@ -75,7 +75,7 @@ def _chain(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def weekly_stages(targets: list[str]) -> list[dict[str, Any]]:
     stages = [
-        _stage("intake", "抓取本周 AI 资讯", "command", run="fetch_weekly", outputs=["raw_pulse.json"]),
+        _stage("intake", "抓取本周 AI 资讯", "command", run="fetch_weekly", outputs=["raw_pulse.json", "news_events.json"]),
         _stage(
             "story",
             "精选条目与原文核实",
@@ -219,7 +219,7 @@ def github_stages(targets: list[str]) -> list[dict[str, Any]]:
 
 def deep_stages(targets: list[str]) -> list[dict[str, Any]]:
     stages = [
-        _stage("intake", "抓取本周资讯线索", "command", run="fetch_weekly", outputs=["raw_pulse.json"]),
+        _stage("intake", "抓取本周资讯线索", "command", run="fetch_weekly", outputs=["raw_pulse.json", "news_events.json"]),
         _stage(
             "topic",
             "确定深度主题与一手信源",

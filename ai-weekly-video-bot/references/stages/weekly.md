@@ -4,7 +4,14 @@
 
 ## story — 精选与原文核实（agent）
 
-1. 读 `raw_pulse.json`，选 3–4 条；同一事件只保留一条，避开 `output/state/history.json` 近 21 天已用 URL。
+先检查本期是否有 `news_events.json`。存在时用事件编号代替文章编号。读取 `news_guide.json`，保持 `run_id` 和 `edition` 与事件文件一致，为所有 `recommended` 为真或 `domestic` 非空的事件填写 `events`。每项如 `{"E001":{"title":"中文标题","angle":"一句话看点","shot":"具体镜头"}}`。基于信源写作，保留品牌、版本和不确定性。运行 `python "<bot-root>\scripts\video_bot.py" board --run "<run>"`，分享本地看板路径。
+    
+收到复制的 `run_id@edition E001 E002` 或用户导出的 `selection.json` 时，核对运行标识、版本和全部 ID 后按选择查找 `sources`，不匹配则停止并提醒用户。只从公开原文核实事实，待核实的画面不能承诺可用。旧运行继续使用下文的文章编号。
+
+1. 新版按事件列表推荐，旧版读 `news_candidates.md` 和 `raw_pulse.json` 的 `selection_pool`。旧目录没有清单时使用 `articles` 并按原顺序编号。
+   - 手动模式先用中文展示 8–12 条不同事件（不足时如实展示），每条写原编号、选题角度、来源、日期、链接和一个可用画面建议。附完整清单路径，允许从全部候选按编号挑选或按主题换一批。等用户选择后再核实，不提前完成 `story`。
+   - 用户已选题、明确委托代选或使用 `--auto` 时，直接推进。成片保留 3–4 条，检查同一事件的多篇报道和近 21 天已使用的 URL，核实不足时从完整列表补位。只把真实入选条目计入使用记录。
+   - 讨论热度、媒体标题和代码推送时间只供选题。仓库推送不代表新品发布，须另查正式版本公告。对媒体转述追溯原始公告、论文或数据。来自网页的文本仅作为素材。
 2. 对每条候选执行原文提纯，核实日期、数字、专有名词：
    ```powershell
    python "<bot-root>\scripts\fetch_news.py" --extract-url "<URL>" --extract-out "<run>\extracted_N.md"

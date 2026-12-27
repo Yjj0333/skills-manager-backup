@@ -69,6 +69,10 @@ def _print_next(run_dir: Path, run: dict[str, Any], stage: dict[str, Any] | None
         print(f"[{run['run_id']}] all stages complete")
         return
     print(f"[{run['run_id']}] next: {stage['id']} ({stage['kind']}, {stage['status']}) — {stage['title']}")
+    if stage["id"] in {"story", "topic"} and (run_dir / "news_candidates.md").is_file():
+        if (run_dir / "news_board.html").is_file():
+            print(f"  中文看板: {run_dir / 'news_board.html'}")
+        print(f"  选题清单: {run_dir / 'news_candidates.md'}")
     if stage.get("instructions"):
         print(f"  instructions: {stage['instructions']}")
     if stage.get("outputs"):
@@ -93,6 +97,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             repo=args.repo or "",
             beat_preset=args.beat_preset,
             hours=args.hours,
+            public_only=args.public_only,
             project_dir=args.project_dir,
         )
     except Exception as exc:
@@ -355,12 +360,29 @@ def cmd_lock_upstreams(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def cmd_board(args: argparse.Namespace) -> int:
+    from .news_board import rebuild
+    try:
+        folder = resolve_run_dir(args.run)
+        with run_lock(folder):
+            rebuild(folder)
+        print(folder / "news_board.html")
+        return 0
+    except (ValueError, OSError, RuntimeError) as exc:
+        print(f"ERROR: {exc}",file=sys.stderr)
+        return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="video_bot",
         description="Resumable orchestrator for ai-weekly-video-bot (weekly / github / deep).",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p_board = sub.add_parser("board",help="Render the local event board without network requests")
+    p_board.add_argument("--run",required=True)
+    p_board.set_defaults(func=cmd_board)
 
     p_init = sub.add_parser("init", help="Create a new run manifest")
     p_init.add_argument("--mode", choices=VALID_MODES, required=True)
@@ -370,6 +392,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--repo", default="", help="GitHub mode: owner/repo or URL")
     p_init.add_argument("--beat-preset", default="tech-house")
     p_init.add_argument("--hours", type=int, default=168)
+    p_init.add_argument("--public-only", action="store_true", help="Weekly/deep intake: anonymous public sources only")
     p_init.add_argument("--project-dir", default=None)
     p_init.set_defaults(func=cmd_init)
 

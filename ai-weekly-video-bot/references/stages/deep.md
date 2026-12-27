@@ -4,7 +4,11 @@
 
 ## topic — 主题与一手信源（agent）
 
-1. 读 `raw_pulse.json`，选本周技术深度第一且可核实的一个事件/论文；用 `fetch_news.py --extract-url` 提纯一手论文/官方博客。
+先检查本期是否有 `news_events.json`。存在时用事件编号代替文章编号。读取 `news_guide.json`，保持 `run_id` 和 `edition` 与事件文件一致，为所有 `recommended` 为真或 `domestic` 非空的事件填写 `events`。每项如 `{"E001":{"title":"中文标题","angle":"一句话看点","shot":"具体镜头"}}`。基于信源写作，保留品牌、版本和不确定性。运行 `python "<bot-root>\scripts\video_bot.py" board --run "<run>"`，分享本地看板路径。
+    
+收到复制的 `run_id@edition E001 E002` 或用户导出的 `selection.json` 时，核对运行标识、版本和全部 ID 后按选择查找 `sources`，不匹配则停止并提醒用户。只从公开原文核实事实，待核实的画面不能承诺可用。旧运行继续使用下文的文章编号。
+
+1. 读 `news_candidates.md`，新版按 E 编号查 `news_events.json`，旧版在 `raw_pulse.json` 的 `articles` 中按编号查找论文和机构博客，不限于前 24 条。旧运行目录直接读 `articles`。用户想自己选题时先展示 5–8 个有技术细节、可做画面演示的方向（不足时如实展示），保留原编号并附完整清单。已有选择、委托代选或 `--auto` 时直接选一个事件；用 `fetch_news.py --extract-url` 提纯一手论文或官方博客，核实事件日期。
 2. 写 `<run>\deep_topic.md`：核心问题、受众预设、3–5 个必须讲清的概念、一手 URL 清单、不能讲错的数字/限制；至少一个 http(s) 来源。
 3. `video_bot.py complete --run "<run>" --stage topic`。
 

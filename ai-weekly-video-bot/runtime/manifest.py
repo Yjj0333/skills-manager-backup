@@ -40,6 +40,9 @@ def _lock_digest() -> str:
 def core_inputs_hash(run: dict[str, Any]) -> str:
     inputs = run.get("inputs", {})
     core = {k: inputs.get(k) for k in CORE_INPUT_KEYS}
+    # Preserve the exact fingerprint of runs created before this option existed.
+    if inputs.get("public_only"):
+        core["public_only"] = True
     return sha256_json(core)
 
 
@@ -147,11 +150,16 @@ def create_run(
     repo: str = "",
     beat_preset: str = "tech-house",
     hours: int = 168,
+    public_only: bool = False,
     project_dir: str | None = None,
     output_root: Path | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     if mode not in VALID_MODES:
         raise ValueError(f"Unsupported mode: {mode}")
+    if public_only and mode == "github":
+        raise ValueError("--public-only only applies to weekly/deep news intake")
+    if mode in ("weekly", "deep") and hours <= 0:
+        raise ValueError("--hours must be positive")
     targets = templates.normalize_targets(targets)
     if run_id:
         rid = slugify(run_id, f"{time.strftime('%Y-%m-%d')}-{mode}")
@@ -179,6 +187,8 @@ def create_run(
         "beat_preset": beat_preset,
         "hours": hours,
     }
+    if public_only:
+        inputs["public_only"] = True
     if project_dir:
         inputs["project_dir"] = project_dir
     stages = [_make_stage(d) for d in templates.build_stages(mode, targets)]

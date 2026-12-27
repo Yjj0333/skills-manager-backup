@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "c2cc6ea3-945a-4dc4-a106-7835ae46d66c",
+  "path": "ani-novel-skill",
+  "path_key": "ani-novel-skill",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/ani-novel-skill.git",
+    "subpath": null,
+    "branch": null,
+    "revision": "97b170e52dfc17dd027a4b4414f4dfbf5a27c616"
+  }
+}

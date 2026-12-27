@@ -2,7 +2,7 @@
 """Multi-source AI news & GitHub high-star showcase fetcher, deduplicator, and extractor (v3).
 
 Modes:
-  - `--mode weekly` (default): aggregates `ai-news-skill` + HN / GitHub / HF Papers fallbacks.
+  - `--mode weekly` (default): collects Pulse plus official and media feeds, HN, GitHub and papers.
   - `--mode github` (NEW in v3 for 1B pure video-shotcraft showcase): discovers surging
     high-star AI open-source repositories from the past 7 days (or fetches a specific
     `--repo owner/name`), enriches each repo with full GitHub metadata (stars, forks,
@@ -26,15 +26,24 @@ import sys
 import tempfile
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 _SKILL_ROOT = Path(__file__).resolve().parent.parent
 if str(_SKILL_ROOT) not in sys.path:
     sys.path.insert(0, str(_SKILL_ROOT))
+from runtime.news_pool import (  # noqa: E402
+    AI_TERMS, build_pool, candidate_markdown, error_name, fetch_feeds, public_bytes,
+)
+from runtime.paths import atomic_write_json, atomic_write_text  # noqa: E402
 from runtime.upstreams import find_skill_dir  # noqa: E402
 
 DEFAULT_HISTORY = Path("output/state/history.json")
 USER_AGENT = "ai-weekly-video-bot/3.0 (+https://github.com/local)"
+
+
+def public_json(url: str):
+    return json.loads(public_bytes(url))
 
 
 def configure_stdio() -> None:
@@ -97,7 +106,7 @@ def http_get_json(url: str, timeout: int = 22) -> object:
 def fetch_primary_ai_news(hours: int, language: str, categories: str = "news,opensource,discussion,kol") -> tuple[list[dict], str]:
     script = find_ai_news_script()
     if not script:
-        return [], "ai-news-skill script not found"
+        return [], "error (ai-news-skill script not found)"
 
     uv = shutil.which("uv")
     with tempfile.TemporaryDirectory(prefix="pulse-") as tmp:
@@ -123,12 +132,13 @@ def fetch_primary_ai_news(hours: int, language: str, categories: str = "news,ope
         )
         proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         if proc.returncode != 0 or not out_file.is_file():
-            err = (proc.stderr or proc.stdout).decode("utf-8", errors="replace").strip()
-            return [], f"pulse_fetcher failed (exit {proc.returncode}): {err[:300]}"
+            return [], f"error (pulse_fetcher exit {proc.returncode})"
         data = json.loads(out_file.read_text(encoding="utf-8"))
         articles = data.get("articles", []) if isinstance(data, dict) else []
         items = []
         for a in articles:
+            if not isinstance(a, dict):
+                continue
             items.append(
                 {
                     "title": a.get("title", ""),
@@ -146,68 +156,129 @@ def fetch_primary_ai_news(hours: int, language: str, categories: str = "news,ope
         return items, f"ok (tier={tier}, count={len(items)})"
 
 
-def fetch_hn_fallback(hours: int) -> list[dict]:
+def fetch_hn_fallback(hours: int, per_query: int = 12, *, domestic: bool = False, errors: list[str] | None = None) -> list[dict]:
     cutoff = int((dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)).timestamp())
-    url = (
-        f"https://hn.algolia.com/api/v1/search?query=AI"
-        f"&tags=story&numericFilters=created_at_i>{cutoff},points>60&hitsPerPage=10"
-    )
-    data = http_get_json(url)
-    hits = data.get("hits", []) if isinstance(data, dict) else []
-    items = []
-    for h in hits:
-        link = h.get("url") or f"https://news.ycombinator.com/item?id={h.get('objectID')}"
-        pts = h.get("points", 0) or 0
-        cmts = h.get("num_comments", 0) or 0
-        items.append(
-            {
-                "title": h.get("title", ""),
+    # A single `AI` query is noisy and tends to return the same popular thread
+    # family.  Several focused queries increase recall while URL de-duplication
+    # keeps the pool compact.
+    queries = ("AI", "LLM", "agent", "generative AI")
+    if domestic:
+        queries += ("DeepSeek", "Qwen", "Kimi", "GLM", "Kling", "Doubao")
+    by_url: dict[str, dict] = {}
+    for query in queries:
+        url = (
+            "https://hn.algolia.com/api/v1/search?"
+            f"query={urllib.parse.quote(query)}&tags=story&"
+            f"numericFilters=created_at_i>{cutoff},points>{5 if query in queries[4:] else 40}&hitsPerPage={per_query}"
+        )
+        try:
+            data = public_json(url)
+            if not isinstance(data, dict) or not isinstance(data.get("hits"), list):
+                raise ValueError("Unexpected HN response")
+        except Exception as exc:
+            if errors is not None:
+                errors.append(error_name(exc))
+            continue
+        for h in data["hits"]:
+            if not isinstance(h, dict) or not (h.get("url") or h.get("objectID")):
+                continue
+            title = h.get("title", "") or ""
+            link = h.get("url") or f"https://news.ycombinator.com/item?id={h.get('objectID')}"
+            if query in queries[:4] and not AI_TERMS.search(re.sub(r"\bnon[- ]ai\b", "", title, flags=re.I)):
+                continue
+            norm = normalize_url(link)
+            if not norm:
+                continue
+            pts = int(h.get("points", 0) or 0)
+            cmts = int(h.get("num_comments", 0) or 0)
+            score = min(88, 50 + pts // 18 + min(10, cmts // 80))
+            row = {
+                "title": title,
                 "url": link,
                 "source": "HackerNews",
                 "category": "discussion",
                 "summary": f"[{pts} pts / {cmts} comments] HN discussion: https://news.ycombinator.com/item?id={h.get('objectID')}",
                 "long_summary": "",
                 "published_at": h.get("created_at", ""),
-                "importance_score": min(95, 60 + pts // 15),
+                "importance_score": score,
                 "provider": "hn-fallback",
+                "hn_id": h.get("objectID"),
+                "points": pts,
+                "comments": cmts,
+                "matched_query": query,
             }
-        )
-    return items
+            previous = by_url.get(norm)
+            if previous is None or row["importance_score"] > previous["importance_score"]:
+                by_url[norm] = row
+    return list(by_url.values())
 
 
-def fetch_github_fallback(hours: int, per_page: int = 10) -> list[dict]:
+def fetch_github_fallback(hours: int, per_page: int = 12, *, errors: list[str] | None = None) -> list[dict]:
     since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)).strftime("%Y-%m-%d")
-    q = urllib.parse.quote(f"topic:ai created:>{since}")
-    url = f"https://api.github.com/search/repositories?q={q}&sort=stars&order=desc&per_page={per_page}"
-    data = http_get_json(url)
-    repos = data.get("items", []) if isinstance(data, dict) else []
-    items = []
-    for r in repos:
-        stars = r.get("stargazers_count", 0) or 0
-        items.append(
-            {
-                "title": f"{r.get('full_name', '')}: {(r.get('description') or '')[:90]}",
-                "url": r.get("html_url", ""),
+    queries = (
+        f"topic:ai created:>={since}",
+        f"topic:llm created:>={since}",
+        f"topic:llm pushed:>={since} stars:>30",
+        f"topic:agent pushed:>={since} stars:>30",
+    )
+    by_url: dict[str, dict] = {}
+    for raw_query in queries:
+        q = urllib.parse.quote(raw_query)
+        url = f"https://api.github.com/search/repositories?q={q}&sort=stars&order=desc&per_page={per_page}"
+        try:
+            data = public_json(url)
+            if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+                raise ValueError("Unexpected GitHub response")
+        except Exception as exc:
+            if errors is not None:
+                errors.append(error_name(exc))
+            continue
+        for r in data["items"]:
+            if not isinstance(r, dict):
+                continue
+            full_name = r.get("full_name", "") or ""
+            description = r.get("description") or ""
+            link = r.get("html_url", "") or ""
+            if not full_name or r.get("archived") or r.get("disabled") or r.get("fork"):
+                continue
+            if re.search(r"破甲|[-/]pojia\b|100%\s*通过", full_name + " " + description, re.I):
+                continue
+            norm = normalize_url(link)
+            if not norm:
+                continue
+            stars = int(r.get("stargazers_count", 0) or 0)
+            is_new = "created:" in raw_query
+            row = {
+                "kind": "opensource" if is_new else "activity",
+                "created_at": r.get("created_at", ""),
+                "pushed_at": r.get("pushed_at", ""),
+                "title": f"{full_name}: {description[:90]}",
+                "url": link,
                 "source": "GitHub",
                 "category": "opensource",
-                "summary": f"⭐ {stars:,} | {r.get('description') or ''}",
+                "summary": f"⭐ {stars:,} | {description}",
                 "long_summary": "",
-                "published_at": r.get("created_at", ""),
-                "importance_score": min(95, 65 + stars // 300),
+                "published_at": r.get("created_at") if is_new else r.get("pushed_at"),
+                "importance_score": min(92, 58 + stars // 250),
                 "provider": "github-fallback",
-                "_raw_repo": r,
+                "stars": stars,
+                "matched_query": raw_query,
             }
-        )
-    return items
+            previous = by_url.get(norm)
+            if not previous or (previous["kind"] == row["kind"] and row["stars"] > previous["stars"]):
+                by_url[norm] = row
+    return list(by_url.values())
 
 
-def fetch_hf_papers_fallback() -> list[dict]:
-    data = http_get_json("https://huggingface.co/api/daily_papers")
+def fetch_hf_papers_fallback(limit: int = 12) -> list[dict]:
+    data = public_json("https://huggingface.co/api/daily_papers")
     if not isinstance(data, list):
-        return []
+        raise ValueError("Unexpected HF papers response")
     items = []
-    for entry in data[:6]:
-        paper = entry.get("paper", {}) if isinstance(entry, dict) else {}
+    for entry in data[:limit]:
+        if not isinstance(entry, dict) or not isinstance(entry.get("paper"), dict):
+            continue
+        paper = entry["paper"]
         pid = paper.get("id", "")
         upvotes = paper.get("upvotes", 0) or 0
         items.append(
@@ -215,10 +286,12 @@ def fetch_hf_papers_fallback() -> list[dict]:
                 "title": paper.get("title", entry.get("title", "")),
                 "url": f"https://huggingface.co/papers/{pid}" if pid else "",
                 "source": "HuggingFace Papers",
+                "kind": "paper",
+                "upvotes": upvotes,
                 "category": "news",
                 "summary": f"[{upvotes} upvotes] {(paper.get('summary') or '')[:220]}",
                 "long_summary": paper.get("summary", ""),
-                "published_at": entry.get("publishedAt", ""),
+                "published_at": entry.get("publishedAt") or paper.get("publishedAt", ""),
                 "importance_score": min(92, 62 + upvotes // 5),
                 "provider": "hf-papers-fallback",
             }
@@ -545,6 +618,57 @@ def extract_clean_article(url: str) -> dict:
     }
 
 
+def collect_weekly(args: argparse.Namespace) -> dict:
+    end = dt.datetime.now(dt.timezone.utc)
+    start = end - dt.timedelta(hours=args.hours)
+    status = {}
+    if args.public_only:
+        primary = []
+        status["ai-news-skill"] = "skipped (--public-only)"
+    else:
+        try:
+            primary, status["ai-news-skill"] = fetch_primary_ai_news(args.hours, args.language)
+        except Exception as exc:
+            primary = []
+            status["ai-news-skill"] = f"error ({error_name(exc)})"
+
+    items = primary
+    if args.public_only or args.with_fallbacks or len(primary) < args.min_items:
+        # Run different services in parallel, keeping requests to each API serial.
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            hn_errors, github_errors = [], []
+            sources = (
+                ("hn-fallback", pool.submit(fetch_hn_fallback, args.hours, domestic=True, errors=hn_errors), hn_errors),
+                ("github-fallback", pool.submit(fetch_github_fallback, args.hours, errors=github_errors), github_errors),
+                ("hf-papers-fallback", pool.submit(fetch_hf_papers_fallback), []),
+            )
+            items = fetch_feeds(start, end, status) + primary
+            for name, future, errors in sources:
+                try:
+                    extra = future.result()
+                except Exception as exc:
+                    status[name] = f"error ({error_name(exc)})"
+                    continue
+                items.extend(extra)
+                state = "ok" if not errors else ("partial" if extra else "error")
+                detail = f", failed={len(errors)} {','.join(sorted(set(errors)))}" if errors else ""
+                status[name] = f"{state} (count={len(extra)}{detail})"
+
+    cutoff = dt.date.today() - dt.timedelta(days=args.dedup_days)
+    recent = set()
+    for row in load_history(args.history):
+        try:
+            if dt.date.fromisoformat(row.get("used_at", "")) >= cutoff:
+                recent.add(row.get("norm_url") or normalize_url(row.get("url", "")))
+        except (ValueError, TypeError):
+            continue
+    return {
+        "mode": "weekly", "fetched_at": end.isoformat(), "hours": args.hours,
+        "sources_status": status, "raw_count": len(items),
+        **build_pool(items, recent, start, end, normalize_url),
+    }
+
+
 def main() -> int:
     configure_stdio()
     parser = argparse.ArgumentParser(description="Multi-source AI news & GitHub high-star showcase fetcher (v3).")
@@ -554,7 +678,9 @@ def main() -> int:
     parser.add_argument("--hours", type=int, default=168, help="Lookback window in hours (default: 168 = 7 days)")
     parser.add_argument("--language", choices=["zh", "en"], default="zh")
     parser.add_argument("--min-items", type=int, default=10, help="Trigger keyless fallbacks when primary < min-items")
-    parser.add_argument("--with-fallbacks", action="store_true", help="Always enrich with HN/GitHub/HF fallbacks")
+    parser.add_argument("--with-fallbacks", action="store_true", help="Always include public news feeds, HN, GitHub and HF")
+    parser.add_argument("--public-only", action="store_true", help="Weekly: skip Pulse and fetch anonymous public sources only")
+    parser.add_argument("--candidates-out", type=Path, help="Weekly: write a numbered Markdown shortlist and full index")
     parser.add_argument("--history", type=Path, default=DEFAULT_HISTORY, help="Path to cross-week history JSON")
     parser.add_argument("--dedup-days", type=int, default=21, help="Skip URLs covered within last N days")
     parser.add_argument("--out", type=Path, default=None, help="Output merged JSON path")
@@ -562,6 +688,14 @@ def main() -> int:
     parser.add_argument("--extract-url", type=str, default=None, help="Extract clean markdown text from a single URL")
     parser.add_argument("--extract-out", type=Path, default=None, help="Save extracted article markdown/JSON to path")
     args = parser.parse_args()
+    if args.hours <= 0 and args.mode == "weekly" and not args.repo:
+        parser.error("--hours must be positive")
+    if (args.public_only or args.candidates_out) and (args.mode == "github" or args.repo or args.extract_url or args.mark_used):
+        parser.error("--public-only and --candidates-out are for weekly news intake only")
+    if args.candidates_out and (not args.out or args.out.resolve() == args.candidates_out.resolve()):
+        parser.error("--candidates-out requires a separate --out JSON file")
+    if args.candidates_out and args.candidates_out.resolve() == args.history.resolve():
+        parser.error("--candidates-out must differ from --history")
 
     if args.mark_used:
         entries = load_history(args.history)
@@ -599,69 +733,19 @@ def main() -> int:
     if args.mode == "github" or args.repo:
         return run_github_mode(args)
 
-    status_log: dict[str, str] = {}
-    items, primary_status = fetch_primary_ai_news(args.hours, args.language)
-    status_log["ai-news-skill"] = primary_status
-
-    if args.with_fallbacks or len(items) < args.min_items:
-        for name, fn in (
-            ("hn-fallback", lambda: fetch_hn_fallback(args.hours)),
-            ("github-fallback", lambda: fetch_github_fallback(args.hours)),
-            ("hf-papers-fallback", fetch_hf_papers_fallback),
-        ):
-            try:
-                extra = fn()
-                for row in extra:
-                    row.pop("_raw_repo", None)
-                items.extend(extra)
-                status_log[name] = f"ok (count={len(extra)})"
-            except Exception as exc:
-                status_log[name] = f"error ({type(exc).__name__}: {exc})"
-
-    cutoff_date = dt.date.today() - dt.timedelta(days=args.dedup_days)
-    recent_used = set()
-    for row in load_history(args.history):
-        try:
-            d = dt.date.fromisoformat(row.get("used_at", "1970-01-01"))
-        except ValueError:
-            continue
-        if d >= cutoff_date:
-            recent_used.add(row.get("norm_url") or normalize_url(row.get("url", "")))
-
-    deduped: list[dict] = []
-    seen: set[str] = set()
-    skipped_history = 0
-    for it in items:
-        nu = normalize_url(it.get("url", ""))
-        if not nu or nu in seen:
-            continue
-        if nu in recent_used:
-            skipped_history += 1
-            continue
-        seen.add(nu)
-        it["norm_url"] = nu
-        deduped.append(it)
-
-    deduped.sort(key=lambda x: float(x.get("importance_score", 0)), reverse=True)
-    payload = {
-        "mode": "weekly",
-        "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "hours": args.hours,
-        "sources_status": status_log,
-        "skipped_recent_history": skipped_history,
-        "count": len(deduped),
-        "articles": deduped,
-    }
-
+    payload = collect_weekly(args)
     if args.out:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"[NEWS] OK count={len(deduped)} skipped_history={skipped_history} -> {args.out.resolve()}")
-        for k, v in status_log.items():
+        atomic_write_json(args.out, payload)
+        if args.candidates_out:
+            atomic_write_text(args.candidates_out, candidate_markdown(payload))
+        state = "OK" if payload["count"] else "EMPTY"
+        print(f"[NEWS] {state} count={payload['count']} selection_pool={payload['selection_pool_size']} "
+              f"skipped_history={payload['skipped_recent_history']} -> {args.out.resolve()}")
+        for k, v in payload["sources_status"].items():
             print(f"  - {k}: {v}")
     else:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return 0 if deduped else 1
+    return 0 if payload["count"] else 1
 
 
 if __name__ == "__main__":
