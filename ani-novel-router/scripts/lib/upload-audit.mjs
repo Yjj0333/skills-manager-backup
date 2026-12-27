@@ -13,7 +13,7 @@ import {
   FORBIDDEN_ENDING_MARKERS,
   PLATFORM_RULES_VERSION,
 } from "./platform-rules.mjs";
-import { analyzeProseStyle } from "./prose-style.mjs";
+import { analyzeChapterTitle, analyzeProseStyle } from "./prose-style.mjs";
 
 const MARKDOWN_RESIDUE_RE = /(^|\n)(?:#{1,6}\s|>\s|```|\[\[|\*\*[^*\n]+\*\*)/;
 
@@ -105,7 +105,9 @@ export async function auditFanqieUpload(novelDir, options = {}) {
 
       const cached = incremental && !onlySet.has(fileChapter) ? cachedStats.get(fileChapter) : null;
       if (cached) {
-        const titleChars = Array.from(fileTitle).length;
+        const titleAnalysis = analyzeChapterTitle(fileTitle);
+        for (const msg of titleAnalysis.warnings) addIssue(issues, "STYLE_WARNING", relPath, msg, { chapter: fileChapter });
+        const titleChars = titleAnalysis.titleChars;
         parsed.push({
           relPath,
           volume: entry.name,
@@ -118,6 +120,7 @@ export async function auditFanqieUpload(novelDir, options = {}) {
           dashHits: Number(cached.dashHits) || 0,
           dialogueChars: Number(cached.dialogueChars) || 0,
           dialogueRatio: Number(cached.dialogueRatio) || 0,
+          dialogueTurns: Number(cached.dialogueTurns) || 0,
           styleWarnings: [],
           styleRepairs: [],
           markerHits: FORBIDDEN_ENDING_MARKERS.filter((m) => fileTitle.includes(m)),
@@ -149,17 +152,6 @@ export async function auditFanqieUpload(novelDir, options = {}) {
         chapter = firstChapter;
       }
 
-      const titleChars = Array.from(title).length;
-      if (titleChars > FANQIE_TITLE.platformLimit) {
-        addIssue(issues, "TITLE_TOO_LONG", relPath, `短标题 ${titleChars} 字，超过番茄 ${FANQIE_TITLE.platformLimit} 字截断线（硬上限 ${FANQIE_TITLE.hardMax}）：${title}`, { titleChars });
-      } else if (titleChars > FANQIE_TITLE.hardMax) {
-        addIssue(issues, "TITLE_OVER_HARD_MAX", relPath, `短标题 ${titleChars} 字，超过硬上限 ${FANQIE_TITLE.hardMax} 字：${title}`, { titleChars });
-      } else if (titleChars > FANQIE_TITLE.targetMax) {
-        addWarning(warnings, "TITLE_ABOVE_TARGET", relPath, `短标题 ${titleChars} 字，高于建议区间 ${FANQIE_TITLE.min}–${FANQIE_TITLE.targetMax} 字但未超硬上限 ${FANQIE_TITLE.hardMax}：${title}`, { titleChars });
-      } else if (titleChars < FANQIE_TITLE.min) {
-        addWarning(warnings, "TITLE_TOO_SHORT", relPath, `短标题 ${titleChars} 字，低于建议下限 ${FANQIE_TITLE.min} 字：${title}`, { titleChars });
-      }
-
       if (MARKDOWN_RESIDUE_RE.test(body) || /```|`[^`\n]+`/.test(body)) {
         addIssue(issues, "MARKDOWN_RESIDUE", relPath, "正文检测到 Markdown 残留（标题、引用、代码块、双链或加粗），上传版必须是纯文本。");
       }
@@ -180,9 +172,30 @@ export async function auditFanqieUpload(novelDir, options = {}) {
         workplace: Boolean(options.workplace),
         names: options.names ?? [],
         chapter,
+        title,
+        dialogueMode: options.dialogueMode ?? await options.dialogueModeForChapter?.(chapter),
+        // Resolve final-chapter markers after all files have been parsed.
+        finalChapter: options.final === true,
+        customStyleRules: options.customStyleRules,
       });
+      const titleWarningSet = new Set(style.title?.warnings ?? []);
       for (const msg of style.warnings) {
-        addIssue(issues, "STYLE_WARNING", relPath, msg, { chapter });
+        if (titleWarningSet.has(msg)) {
+          const titleCode = style.title.titleChars < 2
+            ? "TITLE_TOO_SHORT"
+            : style.title.titleChars > FANQIE_TITLE.hardMax
+              ? "TITLE_OVER_HARD_MAX"
+              : msg.includes("分隔符")
+                ? "TITLE_DOUBLE_SEGMENT"
+                : msg.includes("对称")
+                  ? "TITLE_SYMMETRY"
+                  : msg.includes("章回体")
+                    ? "TITLE_CHAPTER_STYLE"
+                  : "TITLE_INVALID";
+          addIssue(issues, titleCode, relPath, msg, { chapter, titleChars: style.title.titleChars, title: style.title.pureTitle });
+        } else {
+          addIssue(issues, "STYLE_WARNING", relPath, msg, { chapter });
+        }
       }
       auditedChapters.push(chapter);
 
@@ -192,12 +205,13 @@ export async function auditFanqieUpload(novelDir, options = {}) {
         file: f.name,
         chapter,
         title,
-        titleChars,
+        titleChars: style.title?.titleChars ?? Array.from(title).length,
         chars,
         lengthStatus,
         dashHits: style.dashHits,
         dialogueChars: style.dialogueChars,
         dialogueRatio: style.dialogueRatio,
+        dialogueTurns: style.dialogueTurns,
         styleWarnings: style.warnings,
         styleRepairs: style.repairInstructions,
         markerHits: FORBIDDEN_ENDING_MARKERS.filter((m) => title.includes(m)),
@@ -252,8 +266,13 @@ export async function auditFanqieUpload(novelDir, options = {}) {
     INVALID_FIRST_LINE: "TXT 首行改为「第N章 短标题」纯文本（无 Markdown #、无多余前缀），空一行后接正文。",
     CHAPTER_MISMATCH: "统一文件名中的三位章号与首行第N章章号，全书章号连续递增。",
     TITLE_MISMATCH: "统一文件名短标题与 TXT 首行短标题，保持与内部正文标题一致。",
-    TITLE_TOO_LONG: "把短标题压到 12–16 字（硬上限 20，绝不超过番茄 25 字截断线），同步更新文件名、首行与对照表。",
-    TITLE_OVER_HARD_MAX: "把短标题压到 12–16 字（硬上限 20），同步更新文件名、首行与对照表。",
+    TITLE_TOO_LONG: "把短标题压到 4–10 字，硬上限 12 字，改成单一事件、动作或意象，并同步更新文件名、首行与对照表。",
+    TITLE_OVER_HARD_MAX: "把短标题压到 4–10 字，硬上限 12 字，改成单一事件、动作或意象，并同步更新文件名、首行与对照表。",
+    TITLE_TOO_SHORT: "把标题补到至少 2 字，优先改成 4–10 字的单一事件、动作或意象。",
+    TITLE_DOUBLE_SEGMENT: "删除逗号、顿号、冒号、空格等切分，把双半句合成单一事件或单一动作短标题。",
+    TITLE_SYMMETRY: "删除对仗、排比或章回体结构，改成不对称的单一冲突、动作或意象短标题。",
+    TITLE_CHAPTER_STYLE: "删除回、节、篇、卷等章回体标记，改成 4–10 字的单一事件、动作或意象短标题。",
+    STYLE_WARNING: "按章节体检给出的原文 quote、段落号与 fixDirection 定向修复后重新运行 audit-upload。",
     MARKDOWN_RESIDUE: "剥离 #/##、引用、粗体、代码块、双链等 Markdown 残留，上传版只保留纯文本正文。",
     CHAPTER_TOO_SHORT: "对本章做定向补写：紧接最后一句补足当前章冲突/动作细节/钩子到 2000–2500 字，不重复前文、不推进下一章。",
     CHAPTER_TOO_LONG: "对本章做定向精简：删重复渲染、废话副词与解释性旁白，收紧到 2000–2500 字，保留事件因果、台词、反转与钩子。",
@@ -326,6 +345,7 @@ export async function auditFanqieUpload(novelDir, options = {}) {
       lengthStatus: c.lengthStatus,
       dashHits: c.dashHits,
       dialogueRatio: c.dialogueRatio,
+      dialogueTurns: c.dialogueTurns,
       volume: c.volume,
       file: c.relPath,
     })),

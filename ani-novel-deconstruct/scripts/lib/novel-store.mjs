@@ -19,6 +19,7 @@ import { diagnoseTension } from "./tension.mjs";
 import { CHAPTER_LENGTH, DASH_LIMIT } from "./platform-rules.mjs";
 import { analyzeProseStyle } from "./prose-style.mjs";
 import { getEnabledRuleCards } from "./rule-cards.mjs";
+import { validateCooccurrenceRule as validateRuleShape } from "./custom-style-rules.mjs";
 
 export const LEDGER_KEYS = new Set(["version", "decisions", "characters", "worldRules", "openThreads", "worldFacts", "timeline", "continuity"]);
 export const THREAD_KINDS = new Set(["promise", "mystery", "conflict"]);
@@ -36,8 +37,8 @@ export const CONTEXT_BUDGET_DEFAULTS = Object.freeze({
   rollingMemoryRecent: 6,
   previousTailChars: 1100,
   previousFullIfShortChars: 1400,
-  maxCharacters: 2,
-  maxCharacterChars: 2500,
+  maxCharacters: 4,
+  maxCharacterChars: 3500,
   maxThreads: 6,
   maxThreadsFinale: 12,
   maxBlueprintChars: 900,
@@ -315,6 +316,30 @@ export function extractChapterCardSection(planText, chapterNum) {
   return text.slice(start, end).trim();
 }
 
+export function parseDialogueModeOverride(value) {
+  if (value === undefined || value === true) return undefined;
+  const mode = String(value).trim().toLowerCase();
+  if (mode !== "normal" && mode !== "solo") {
+    throw new CliError("INVALID_ARGS", "--dialogue-mode 仅支持 normal 或 solo");
+  }
+  return mode;
+}
+
+export function chapterDialogueModeResolver(novelDir, state, layout) {
+  let plans;
+  return async (chapter) => {
+    const stored = state.chapterDialogueModes?.[chapter];
+    if (stored === "solo" || stored === "normal") return stored;
+    plans ??= Promise.all([
+      readOptional(path.join(novelDir, layout.volumePlanRel(state.currentVolume ?? 1))),
+      state.scope === "short" ? readOptional(path.join(novelDir, layout.blueprintRel)) : null,
+    ]);
+    const [plan, blueprint] = await plans;
+    const card = extractChapterCardSection(plan, chapter) ?? extractChapterCardSection(blueprint, chapter);
+    return /^\s*(?:[-*]\s+)?\x60?(?:dialogueMode|对话模式)\s*[:=：]\s*["']?solo["']?\x60?\s*$/im.test(card ?? "") ? "solo" : "normal";
+  };
+}
+
 export function mergeLedger(ledger, chapter, delta) {
   const next = structuredClone(ledger);
   next.decisions ??= [];
@@ -417,6 +442,137 @@ export function mergeLedger(ledger, chapter, delta) {
 
   next.continuity.push({ chapter, changes: unique(delta.changes ?? []) });
   return next;
+}
+
+export function mergeLedgerWithDiagnostics(ledger, chapter, delta = {}) {
+  const normalized = structuredClone(delta && typeof delta === "object" ? delta : {});
+  for (const key of ["characterUpdates", "worldRules", "threads", "timelineEvents", "worldFacts", "changes"]) {
+    if (!Array.isArray(normalized[key])) normalized[key] = [];
+  }
+  const current = structuredClone(ledger);
+  let dedupedCount = 0;
+  for (const update of normalized.characterUpdates) {
+    if (!update || typeof update !== "object") continue;
+    const existing = (current.characters ?? []).find((item) => item.id === update.id);
+    if (!existing) continue;
+    if (Array.isArray(update.knowledge) && Array.isArray(existing.knowledge)) {
+      const existingSet = new Set(existing.knowledge);
+      const nextKnowledge = [];
+      for (const item of update.knowledge) {
+        if (existingSet.has(item)) dedupedCount += 1;
+        else nextKnowledge.push(item);
+      }
+      update.knowledge = nextKnowledge;
+    }
+    for (const key of ["items", "abilities", "relationships"]) {
+      if (!Array.isArray(update[key]) || !Array.isArray(existing[key])) continue;
+      const existingSet = new Set(existing[key]);
+      const updateUnique = [...new Set(update[key])];
+      const dupes = update[key].filter((item) => existingSet.has(item)).length;
+      const sameSet = updateUnique.length === existingSet.size && updateUnique.every((item) => existingSet.has(item));
+      if (sameSet) {
+        dedupedCount += dupes;
+        delete update[key];
+      } else if (dupes > 0 && updateUnique.length > existingSet.size) {
+        dedupedCount += dupes;
+      }
+    }
+  }
+  normalized.worldRules = normalized.worldRules.filter((rule) => {
+    const duplicate = (current.worldRules ?? []).some((item) => item.id === rule?.id && item.rule === rule?.rule && JSON.stringify([...(item.exceptions ?? [])].sort()) === JSON.stringify([...(rule.exceptions ?? [])].sort()));
+    if (duplicate) dedupedCount += 1;
+    return !duplicate;
+  });
+  normalized.threads = normalized.threads.filter((thread) => {
+    const item = (current.openThreads ?? []).find((entry) => entry.id === thread?.id);
+    const duplicate = item && item.kind === thread.kind && item.text === thread.text && item.status === thread.status && item.dueFrom === thread.dueFrom && item.dueTo === thread.dueTo;
+    if (duplicate) dedupedCount += 1;
+    return !duplicate;
+  });
+  const latestWorldFactByKey = new Map();
+  for (const item of current.worldFacts ?? []) {
+    if (!item || typeof item !== "object") continue;
+    latestWorldFactByKey.set(`${item.kind ?? ""}::${item.subject ?? ""}`, item);
+  }
+  normalized.worldFacts = normalized.worldFacts.filter((fact) => {
+    const key = `${fact?.kind ?? ""}::${fact?.subject ?? ""}`;
+    const latest = latestWorldFactByKey.get(key);
+    const duplicate = Boolean(
+      (latest && latest.change === fact?.change)
+      || (current.worldFacts ?? []).some((item) => item.chapter === chapter && item.kind === fact?.kind && item.subject === fact?.subject && item.change === fact?.change),
+    );
+    if (duplicate) dedupedCount += 1;
+    else if (fact && typeof fact === "object") latestWorldFactByKey.set(key, { chapter, ...fact });
+    return !duplicate;
+  });
+  normalized.timelineEvents = normalized.timelineEvents.filter((event) => {
+    const candidate = { chapter, time: String(event?.time ?? `第${chapter}章`), event: String(event?.event ?? "").trim(), ...(event?.location ? { location: String(event.location).trim() } : {}) };
+    const duplicate = (current.timeline ?? []).some((item) => item.chapter === candidate.chapter && item.time === candidate.time && item.event === candidate.event && (item.location ?? undefined) === candidate.location);
+    if (duplicate) dedupedCount += 1;
+    return !duplicate;
+  });
+  normalized.changes = normalized.changes.filter((change) => {
+    const duplicate = (current.continuity ?? []).some((item) => item.chapter === chapter && (item.changes ?? []).includes(change));
+    if (duplicate) dedupedCount += 1;
+    return !duplicate;
+  });
+  return { ledger: mergeLedger(current, chapter, normalized), dedupedCount };
+}
+
+export function evaluateCriticBloat(criticBytes, delta = {}, dedupedCount = 0) {
+  const safeDelta = delta && typeof delta === "object" ? delta : {};
+  let submittedEntries = 0;
+  for (const update of Array.isArray(safeDelta.characterUpdates) ? safeDelta.characterUpdates : []) {
+    if (!update || typeof update !== "object") continue;
+    let arrayItems = 0;
+    for (const key of ["knowledge", "items", "abilities", "relationships"]) {
+      if (Array.isArray(update[key])) arrayItems += update[key].length;
+    }
+    const hasScalar = Boolean(update.name || update.role || update.goal || update.state);
+    submittedEntries += arrayItems + (hasScalar || arrayItems === 0 ? 1 : 0);
+  }
+  for (const key of ["worldRules", "threads", "timelineEvents", "worldFacts", "changes"]) {
+    if (Array.isArray(safeDelta[key])) submittedEntries += safeDelta[key].length;
+  }
+  const deduped = Number(dedupedCount ?? 0);
+  const bytes = Number(criticBytes ?? 0);
+  const ratio = submittedEntries > 0 ? deduped / submittedEntries : 0;
+  if (bytes > 4096 || deduped >= 3 || ratio >= 0.25) {
+    return {
+      code: "CRITIC_BLOAT",
+      bytes,
+      dedupedCount: deduped,
+      message: "Critic JSON 包含过多重复或静态字段，请只提交本章净变化。",
+    };
+  }
+  return null;
+}
+
+export async function setCooccurrenceRule(novelDir, rule) {
+  const { state, layout } = await loadState(novelDir);
+  validateCooccurrenceRule(rule);
+  state.customStyleRules ??= {};
+  state.customStyleRules.cooccurrenceRules ??= [];
+  const rules = state.customStyleRules.cooccurrenceRules;
+  const index = rules.findIndex((item) => item.id === rule.id);
+  if (index >= 0) rules[index] = rule;
+  else rules.push(rule);
+  await saveState(novelDir, state, layout);
+  return { ok: true, rule, replaced: index >= 0, statePath: layout.stateRel };
+}
+
+export async function removeCooccurrenceRule(novelDir, id) {
+  const { state, layout } = await loadState(novelDir);
+  const rules = state.customStyleRules?.cooccurrenceRules ?? [];
+  const next = rules.filter((rule) => rule.id !== id);
+  if (next.length === rules.length) throw new CliError("STYLE_RULE_NOT_FOUND", `未找到共现规则 ${id}。`);
+  state.customStyleRules.cooccurrenceRules = next;
+  await saveState(novelDir, state, layout);
+  return { ok: true, removed: id, remaining: next.length, statePath: layout.stateRel };
+}
+
+function validateCooccurrenceRule(rule) {
+  try { validateRuleShape(rule); } catch (error) { throw new CliError("CUSTOM_STYLE_RULES_INVALID", error.message); }
 }
 
 export function validateLedgerObject(ledger) {
@@ -1086,6 +1242,19 @@ export async function assembleChapterContext(novelDir, options = {}) {
   const recentPreferences = prefResult.signals;
   const styleSample = typeof state.styleSample === "string" && state.styleSample.trim() ? state.styleSample.trim().slice(0, 1600) : null;
   const ruleCards = getEnabledRuleCards(state);
+  const staticDigest = contentHash(JSON.stringify({
+    title: state.title ?? null,
+    scope: state.scope ?? null,
+    genre: state.genre ?? null,
+    blueprint: bpRaw,
+    world: worldRaw,
+    decisions: parsedLedger.decisions ?? [],
+    worldRules: parsedLedger.worldRules ?? [],
+    customStyleRules: state.customStyleRules ?? null,
+    preferences: recentPreferences,
+    styleSample,
+    ruleCards,
+  }));
 
   const layers = {
     task: {
@@ -1112,6 +1281,15 @@ export async function assembleChapterContext(novelDir, options = {}) {
     activeAdaptations,
     recentPreferences,
   };
+  const deltaRequested = options.delta === true && options.full !== true;
+  const deltaFallbackReason = deltaRequested && !options.deltaBaselineDigest ? "NO_BASELINE" : deltaRequested && options.deltaBaselineDigest !== staticDigest ? "STATIC_CHANGED" : null;
+  if (deltaRequested && !deltaFallbackReason) {
+    layers.globalDesign = { staticLayersOmitted: true, staticDigest };
+    layers.ledger = { ...layers.ledger, decisions: [], worldRules: [] };
+    layers.styleSample = null;
+    layers.ruleCards = [];
+    layers.recentPreferences = [];
+  }
   const totalChars = JSON.stringify(layers).length;
   const overBudget = totalChars > budgetCfg.maxChars;
   const budget = {
@@ -1140,7 +1318,7 @@ export async function assembleChapterContext(novelDir, options = {}) {
       ruleCardsCount: ruleCards.length,
     },
   };
-  return { ok: true, role, chapter, layers, skippedAdaptations, totalChars, budget };
+  return { ok: true, role, chapter, layers, skippedAdaptations, totalChars, budget, staticDigest, ...(deltaRequested ? { staticLayersOmitted: !deltaFallbackReason, ...(deltaFallbackReason ? { deltaFallbackReason } : {}) } : {}) };
 }
 
 export async function renderObsidianDashboard(novelDir, state, layout, existing = null) {

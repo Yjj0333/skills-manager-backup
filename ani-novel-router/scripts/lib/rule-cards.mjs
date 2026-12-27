@@ -1,10 +1,9 @@
-// Author-facing writing rule-card presets (P2+), transcribed/adapted from the public 老白写书台 rule-card screenshots.
 // Rule cards are optional supplementary author preferences. ANI hard rules (04/10/platform-rules/prose-style) and
 // the per-chapter card / author's brief always take precedence when they conflict.
 
 import { CliError } from "./common.mjs";
 
-export const RULE_CARDS_VERSION = "2026-12-24";
+export const RULE_CARDS_VERSION = "2026-12-26";
 
 export const RULE_CARDS = Object.freeze([
   {
@@ -12,8 +11,8 @@ export const RULE_CARDS = Object.freeze([
     name: "手机短段落（番茄阅读器）",
     group: "格式节奏",
     defaultOn: true,
-    text: "每段不超过 3 行（约 60 个字），超过就拆段；一句完整的动作或对话单独成段；对话前后的动作描写不超过 1 句；段落之间空一行。关键反转、打脸台词必须单独成段，放在段首。",
-    compatNote: "与 04 的段长硬上限 150 字并行；本卡是更短的手机端倾向，独立对白短句不受下限约束。",
+    text: "换人说话必换行；同一人的简短动作/神态（≤1 句）可与该人对话同段；关键反转、打脸台词单独成段并放在段首。",
+    compatNote: "独立对白及含简短动作的单人对话段不受 40 字下限约束，整段仍受 130/150 字上限约束；不得把同一人的动作与台词拆成无意义碎段。",
   },
   {
     id: "ban-ai-cliches",
@@ -68,8 +67,8 @@ export const RULE_CARDS = Object.freeze([
     name: "对话推进剧情",
     group: "对话",
     defaultOn: true,
-    text: "每段对话都必须推进剧情、暴露信息或制造冲突，删掉打招呼、重复确认这类无效对话；人物说话符合身份和性格，不同角色口吻要有区分；对话占全章 40% 左右；少用“说道”“问道”，用动作和表情带出说话人。",
-    compatNote: "职场类仍以 04/10 的 ≥50% 对话硬要求为准；非职场 40% 是倾向值，不替代 check-style 与 Critic。",
+    text: "普通题材单章至少 10 轮真实来回，推荐 12–24 轮；职场/强对手戏至少 12 轮；换人说话必换行，同一人简短动作/神态可与该人对话同段。每段对话必须推进剧情、暴露信息或制造冲突，删掉打招呼、重复确认这类无效对话。连续裸对白不超过 3 段，单人发言建议不超过 90 字，超过 130 字必须拆分；人物说话符合身份和性格，不同角色口吻要有区分。",
+    compatNote: "与 platform-rules.mjs 的 DIALOGUE_RHYTHM、check-style 和 Critic 预检对齐；dialogueMode: solo 章节按至少 4 轮豁免，职场类仍须满足 ≥50% 对话占比。",
   },
   {
     id: "chapter-end-hook",
@@ -132,6 +131,11 @@ export const RULE_CARDS = Object.freeze([
 export const RULE_CARD_MAP = new Map(RULE_CARDS.map((c) => [c.id, c]));
 export const ORIGINAL_TWELVE_PRESET = Object.freeze(RULE_CARDS.filter((c) => c.defaultOn).map((c) => c.id));
 export const ALL_RULE_CARD_IDS = Object.freeze(RULE_CARDS.map((c) => c.id));
+export const LEAN_PRESETS = Object.freeze({
+  "core-lean": ["mobile-short-paragraphs", "no-setting-dump", "dialogue-drives-plot"],
+  "female-core": ["mobile-short-paragraphs", "no-setting-dump", "dialogue-drives-plot", "female-emotion-push-pull"],
+  "female-nocp": ["mobile-short-paragraphs", "no-setting-dump", "dialogue-drives-plot", "no-cp-career"],
+});
 
 export function parseRuleCardIdList(input) {
   const raw = Array.isArray(input) ? input : String(input ?? "").split(/[,，\s]+/);
@@ -147,9 +151,10 @@ export function parseRuleCardIdList(input) {
 export function resolveRuleCardPreset(preset) {
   const p = String(preset ?? "").trim().toLowerCase();
   if (p === "original-12" || p === "original12" || p === "default") return [...ORIGINAL_TWELVE_PRESET];
+  if (LEAN_PRESETS[p]) return [...LEAN_PRESETS[p]];
   if (p === "all") return [...ALL_RULE_CARD_IDS];
   if (p === "none" || p === "off" || p === "") return [];
-  throw new CliError("RULE_CARD_PRESET_UNKNOWN", `未知规则卡预设：${preset}。可用：original-12、all、none`, { available: ["original-12", "all", "none"] }, 2);
+  throw new CliError("RULE_CARD_PRESET_UNKNOWN", `未知规则卡预设：${preset}。可用：original-12、all、none、core-lean、female-core、female-nocp`, { available: ["original-12", "all", "none", ...Object.keys(LEAN_PRESETS)] }, 2);
 }
 
 export function getEnabledRuleCards(state) {

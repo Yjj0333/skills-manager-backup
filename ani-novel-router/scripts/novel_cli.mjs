@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Zero-dependency deterministic CLI distilled from ani-book-agent and fused with
-// novel-writer & Obsidian vault workflows. Requires Node.js 20+ (no external packages).
+// Zero-dependency deterministic CLI for novel and Obsidian vault workflows.
+// Requires Node.js 20+ (no external packages).
 
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir } from "node:fs/promises";
@@ -64,12 +64,14 @@ import {
   KEBAB_ID,
   advanceVolume,
   assembleChapterContext,
+  chapterDialogueModeResolver,
   chapterPlanNumbers,
   chineseChapterNumber,
   computeBookStats,
   createTransaction,
   extractCharacterDisplayName,
   extractCharacterId,
+  evaluateCriticBloat,
   getLayout,
   hasDefinedCharacterAppearance,
   isAuthorityPlanPath,
@@ -77,12 +79,16 @@ import {
   listPreferences,
   loadState,
   mergeLedger,
+  mergeLedgerWithDiagnostics,
   normalizeRelPath,
+  parseDialogueModeOverride,
   recordPreference,
   runTransactionalWrites,
   saveState,
   setNovelPhase,
   setStyleSample,
+  setCooccurrenceRule,
+  removeCooccurrenceRule,
   syncObsidianLedgers,
   validateLedgerObject,
 } from "./lib/novel-store.mjs";
@@ -117,6 +123,7 @@ import {
   withAutoVolumeLock,
 } from "./lib/auto-volume.mjs";
 import { parseYaml, stringifyYaml } from "./lib/simple-yaml.mjs";
+import { workflowNext } from "./lib/workflow-next.mjs";
 import {
   diagnoseTension,
   markAuthorEdits,
@@ -184,13 +191,13 @@ export {
 };
 
 const COMMAND_LIST = [
-  "init", "status", "sync-hashes", "sync-obsidian", "validate", "set-genre",
+  "init", "status", "workflow-next", "sync-hashes", "sync-obsidian", "validate", "set-genre",
   "check-overlap", "check-style", "commit-chapter", "audit-upload", "auto-volume",
   "advance-volume", "set-phase", "assemble-context", "pref",
   "build-prompt", "clean-draft",
   "apply-verifier", "golden3-audit",
   "snapshot-draft", "list-drafts", "show-draft", "style-sample", "gacha-prompt",
-  "rule-cards",
+  "rule-cards", "style-rules",
   "diagnose-tension", "verify-evidence", "split-reference", "radar-score",
   "fanqie-publish",
   "adapt-proposal", "approve-adaptation", "stats", "export-txt",
@@ -693,7 +700,7 @@ async function cmdCheckOverlap(positional, flags) {
 }
 
 async function cmdCheckStyle(positional, flags) {
-  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: check-style <text-file> [--max-similes-per-1k 3] [--extra-cliches 词1,词2] [--workplace] [--genre g] [--novel <dir>] [--names 名1,名2] [--names-file <path>] [--final] [--chapter N]");
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: check-style <text-file> [--max-similes-per-1k 3] [--extra-cliches 词1,词2] [--workplace] [--genre g] [--novel <dir>] [--names 名1,名2] [--names-file <path>] [--final] [--chapter N] [--dialogue-mode normal|solo]");
   const maxSimiles = flags["max-similes-per-1k"] !== undefined ? Number(flags["max-similes-per-1k"]) : 3;
   const extraCliches = parseListFlag(flags["extra-cliches"]);
   const text = await readFile(path.resolve(positional[0]), "utf8");
@@ -714,18 +721,38 @@ async function cmdCheckStyle(positional, flags) {
   });
   const genre = resolveGenreFlag(flags, state);
   const workplace = isWorkplaceGenre(genre);
-  const chapter = flags.chapter !== undefined ? Number(flags.chapter) : undefined;
+  const chapter = flags.chapter !== undefined ? Number(flags.chapter) : state?.nextChapter;
   if (chapter !== undefined && (!Number.isInteger(chapter) || chapter < 1)) throw new CliError("INVALID_ARGS", "--chapter 须为正整数");
+  const dialogueMode = parseDialogueModeOverride(flags["dialogue-mode"])
+    ?? (state && chapter ? await chapterDialogueModeResolver(path.resolve(flags.novel), state, layout)(chapter) : "normal");
   return analyzeProseStyle(text, maxSimiles, extraCliches, {
     workplace,
     names,
     chapter,
+    dialogueMode,
     finalChapter: flags.final === true ? true : undefined,
+    customStyleRules: state?.customStyleRules,
   });
 }
 
+async function cmdStyleRules(positional, flags) {
+  const novelDir = positional[0];
+  if (!novelDir) throw new CliError("INVALID_ARGS", "用法: style-rules <novel-dir> --list | --add <rule.yaml> | --remove <rule-id>");
+  const absoluteDir = path.resolve(novelDir);
+  if (flags.list === true) {
+    const { state } = await loadState(absoluteDir);
+    return { ok: true, rules: state.customStyleRules?.cooccurrenceRules ?? [] };
+  }
+  if (typeof flags.add === "string") {
+    const raw = await readFile(path.resolve(String(flags.add)), "utf8");
+    return setCooccurrenceRule(absoluteDir, parseJsonOrYaml(raw, String(flags.add)));
+  }
+  if (typeof flags.remove === "string") return removeCooccurrenceRule(absoluteDir, String(flags.remove));
+  throw new CliError("INVALID_ARGS", "用法: style-rules <novel-dir> --list | --add <rule.yaml> | --remove <rule-id>");
+}
+
 async function cmdAuditUpload(positional, flags) {
-  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: audit-upload <novel-dir> [--dir <上传目录>] [--workplace] [--genre g] [--final] [--names 名1,名2] [--names-file <path>]");
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: audit-upload <novel-dir> [--dir <上传目录>] [--workplace] [--genre g] [--final] [--names 名1,名2] [--names-file <path>] [--dialogue-mode normal|solo]");
   const novelDir = path.resolve(positional[0]);
   const { state, layout } = await loadState(novelDir);
   const genre = resolveGenreFlag(flags, state);
@@ -735,10 +762,14 @@ async function cmdAuditUpload(positional, flags) {
     namesFile: flags["names-file"] ? String(flags["names-file"]) : null,
     baseNames: collected.names,
   });
+  const dialogueMode = parseDialogueModeOverride(flags["dialogue-mode"]);
   return auditFanqieUpload(novelDir, {
     uploadDir: typeof flags.dir === "string" && flags.dir ? flags.dir : undefined,
     workplace: isWorkplaceGenre(genre),
     names,
+    dialogueMode,
+    dialogueModeForChapter: chapterDialogueModeResolver(novelDir, state, layout),
+    customStyleRules: state.customStyleRules,
     final: flags.final === true,
   });
 }
@@ -750,7 +781,7 @@ async function cmdCommitChapter(positional, flags) {
   const criticPath = flags.critic ? path.resolve(String(flags.critic)) : "";
   const chapterTitle = typeof flags.title === "string" && flags.title.trim() ? flags.title.trim() : undefined;
   if (!positional[0] || !Number.isInteger(chapter) || chapter < 1 || !textPath || !criticPath) {
-    throw new CliError("INVALID_ARGS", "用法: commit-chapter <novel-dir> --chapter <N> --text <draft-path> --critic <critic-json> [--title <章名>] [--final] [--overlap-window <N|all>] [--force-unconfirmed]");
+    throw new CliError("INVALID_ARGS", "用法: commit-chapter <novel-dir> --chapter <N> --text <draft-path> --critic <critic-json> [--title <章名>] [--final] [--overlap-window <N|all>] [--force-unconfirmed] [--dialogue-mode normal|solo]");
   }
 
   const { state, layout } = await loadState(novelDir);
@@ -771,8 +802,11 @@ async function cmdCommitChapter(positional, flags) {
   const draft = draftCleaning.cleaned.trim();
   const cleanProse = stripFrontmatter(draft);
   if (!cleanProse) throw new CliError("CHAPTER_EMPTY", "章节正文不能为空。");
+  const dialogueOverride = parseDialogueModeOverride(flags["dialogue-mode"]);
+  const dialogueMode = dialogueOverride ?? await chapterDialogueModeResolver(novelDir, state, layout)(chapter);
 
   const criticRaw = await readFile(criticPath, "utf8");
+  const criticBytes = Buffer.byteLength(criticRaw, "utf8");
   const review = criticPath.endsWith(".yaml") || criticPath.endsWith(".yml") ? parseYaml(criticRaw) : JSON.parse(criticRaw);
   if (review?.verdict !== "accepted") {
     throw new CliError("CHAPTER_NOT_ACCEPTED", `Critic 裁决为 "${review?.verdict}"，只有 accepted 的章节才能提交。`);
@@ -854,14 +888,16 @@ async function cmdCommitChapter(positional, flags) {
     names: autoNames,
     chapter,
     title: chapterTitle,
+    dialogueMode,
     finalChapter: flags.final === true ? true : undefined,
+    customStyleRules: state.customStyleRules,
   });
   if (style.warnings.length > 0) {
       throw new CliError("CHAPTER_STYLE_REJECTED", `第 ${chapter} 章未通过去 AI 味/平台红线检查（共 ${style.warnings.length} 项）：${style.warnings[0]}`, {
         warnings: style.warnings,
         repairInstructions: style.repairInstructions,
         repairSummary: style.repairSummary,
-        styleSummary: { charCount: style.charCount, dashHits: style.dashHits, dialogueRatio: style.dialogueRatio, platformRulesVersion: PLATFORM_RULES_VERSION },
+        styleSummary: { charCount: style.charCount, dashHits: style.dashHits, dialogueRatio: style.dialogueRatio, dialogueTurns: style.dialogueTurns, maxConsecutiveBareDialogue: style.maxConsecutiveBareDialogue, longSpeechCount: style.longSpeechCount, platformRulesVersion: PLATFORM_RULES_VERSION },
       }, 2);
   }
   if (style.charCount < CHAPTER_LENGTH.hardMin || style.charCount > CHAPTER_LENGTH.hardMax) {
@@ -903,7 +939,8 @@ async function cmdCommitChapter(positional, flags) {
 
   const ledgerRaw = await readOptional(path.join(novelDir, layout.ledgerRel));
   if (ledgerRaw === null) throw new CliError("FILE_NOT_FOUND", `缺少 ${layout.ledgerRel}。`);
-  const nextLedger = mergeLedger(parseYaml(ledgerRaw), chapter, review.continuityDelta ?? {});
+  const ledgerMerge = mergeLedgerWithDiagnostics(parseYaml(ledgerRaw), chapter, review.continuityDelta ?? {});
+  const nextLedger = ledgerMerge.ledger;
   const ledgerErrors = validateLedgerObject(nextLedger);
   if (ledgerErrors.length) throw new CliError("LEDGER_INVALID", "合并后的账本未通过结构校验。", { errors: ledgerErrors });
 
@@ -981,6 +1018,10 @@ async function cmdCommitChapter(positional, flags) {
     bump(chRel, `${draft}\n`);
     bump(layout.ledgerRel, ledgerText);
     if (actualText) bump(actRel, actualText);
+    if (dialogueMode === "solo" || dialogueOverride !== undefined) {
+      state.chapterDialogueModes ??= {};
+      state.chapterDialogueModes[chapter] = dialogueMode;
+    }
     state.nextChapter = chapter + 1;
     if (state.approvalMode === "autonomous_opening" && chapter >= 3) {
       state.approvalMode = "milestone";
@@ -1009,6 +1050,9 @@ async function cmdCommitChapter(positional, flags) {
     evidenceVerified,
     actualConfidence: finalObservation?.confidence ?? null,
     tensionDiagnostics: diagnostics,
+    dedupedCount: ledgerMerge.dedupedCount,
+    ledgerMerge: { dedupedCount: ledgerMerge.dedupedCount },
+    criticBloatWarning: evaluateCriticBloat(criticBytes, review.continuityDelta ?? {}, ledgerMerge.dedupedCount),
     draftCleaning: {
       skipped: draftCleaning.skipped,
       removedChars: draftCleaning.removedChars,
@@ -1020,6 +1064,8 @@ async function cmdCommitChapter(positional, flags) {
       dashHits: style.dashHits,
       dialogueChars: style.dialogueChars,
       dialogueRatio: style.dialogueRatio,
+      dialogueTurns: style.dialogueTurns,
+      dialogueMode: style.dialogueMode,
       platformRulesVersion: PLATFORM_RULES_VERSION,
       repairSummary: style.repairSummary,
     },
@@ -1085,6 +1131,8 @@ async function cmdAssembleContext(positional, flags) {
     budgetChars,
     full: flags.full === true,
     finalChapter: flags.final === true,
+    delta: flags.delta === true,
+    deltaBaselineDigest: flags["delta-baseline"],
   });
   if (flags.out) {
     const outPath = path.resolve(String(flags.out));
@@ -1123,6 +1171,8 @@ async function cmdBuildPrompt(positional, flags) {
     budgetChars,
     full: flags.full === true,
     finalChapter: flags.final === true,
+    delta: flags.delta === true,
+    deltaBaselineDigest: flags["delta-baseline"],
   });
 
   const readOptionalText = async (value) => (typeof value === "string" && value ? readFile(path.resolve(value), "utf8") : null);
@@ -1136,6 +1186,7 @@ async function cmdBuildPrompt(positional, flags) {
   const draft = await readOptionalText(flags.draft);
   const issues = await readOptionalStructured(flags.issues);
   const repairs = await readOptionalStructured(flags.repairs);
+  const preflight = await readOptionalStructured(flags.preflight);
   const result = buildPromptContract({
     state,
     layers: ctx.layers,
@@ -1145,7 +1196,7 @@ async function cmdBuildPrompt(positional, flags) {
     draft,
     issues,
     repairInstructions: repairs,
-    extra: { preflight: flags.preflight && flags.preflight !== true ? String(flags.preflight) : undefined },
+    extra: { preflight },
   });
   const payload = {
     ok: true,
@@ -1215,6 +1266,7 @@ async function cmdGolden3Audit(positional, flags) {
   });
   const genre = resolveGenreFlag(flags, state);
   const chapterItems = [];
+  const dialogueModeForChapter = chapterDialogueModeResolver(novelDir, state, layout);
   const summaryInfo = [];
   const missing = [];
   for (const n of wanted) {
@@ -1229,6 +1281,7 @@ async function cmdGolden3Audit(positional, flags) {
       names,
       chapter: n,
       title,
+      dialogueMode: await dialogueModeForChapter(n),
       finalChapter: false,
     });
     const maxTextChars = 5000;
@@ -1242,6 +1295,7 @@ async function cmdGolden3Audit(positional, flags) {
       style: {
         dashHits: style.dashHits,
         dialogueRatio: style.dialogueRatio,
+        dialogueTurns: style.dialogueTurns,
         lengthStatus: style.lengthStatus,
         repairSummary: style.repairSummary,
       },
@@ -1254,6 +1308,7 @@ async function cmdGolden3Audit(positional, flags) {
       chars: style.charCount,
       dashHits: style.dashHits,
       dialogueRatio: style.dialogueRatio,
+      dialogueTurns: style.dialogueTurns,
       lengthStatus: style.lengthStatus,
       warnings: style.warnings.length,
       repairSummary: style.repairSummary,
@@ -1363,7 +1418,7 @@ async function cmdGachaPrompt(positional, flags) {
 }
 
 async function cmdRuleCards(positional, flags) {
-  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: rule-cards <novel-dir> [--list] [--preset original-12|all|none] [--enable id1,id2] [--disable id1,id2] [--only id1,id2]");
+  if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: rule-cards <novel-dir> [--list] [--preset female-core|female-nocp|core-lean|original-12|all|none] [--enable id1,id2] [--disable id1,id2] [--only id1,id2]");
   const novelDir = path.resolve(positional[0]);
   const { state, layout } = await loadState(novelDir);
   const hasValue = (k) => flags[k] !== undefined && flags[k] !== true;
@@ -1654,6 +1709,10 @@ async function cmdMarketExportHtml(positional, flags) {
 const COMMANDS = {
   init: cmdInit,
   status: cmdStatus,
+  "workflow-next": (positional) => {
+    if (positional.length !== 1) throw new CliError("INVALID_ARGS", "用法: workflow-next <projectDir>");
+    return workflowNext(path.resolve(positional[0]));
+  },
   "sync-hashes": cmdSyncHashes,
   "sync-obsidian": cmdSyncObsidian,
   validate: cmdValidate,
@@ -1676,6 +1735,7 @@ const COMMANDS = {
   "style-sample": cmdStyleSample,
   "gacha-prompt": cmdGachaPrompt,
   "rule-cards": cmdRuleCards,
+  "style-rules": cmdStyleRules,
   pref: cmdPref,
   "diagnose-tension": cmdDiagnoseTension,
   "verify-evidence": cmdVerifyEvidence,

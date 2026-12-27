@@ -4,15 +4,18 @@
 import {
   CHAPTER_LENGTH,
   DASH_LIMIT,
+  DIALOGUE_INSULT_BUDGET,
+  DIALOGUE_RHYTHM,
   FANQIE_TITLE,
   FORBIDDEN_ENDING_MARKERS,
-  HIGH_SENSITIVE_WORDS,
+  STRICT_SENSITIVE_WORDS,
+  DIALOGUE_CONFLICT_INSULTS,
   NAME_REPEAT,
   WORKPLACE_RULES,
 } from "./platform-rules.mjs";
 import { STRONG_CLICHES, WEAK_CLICHES } from "./prose-style.mjs";
 
-export const PROMPT_CONTRACT_VERSION = "1.0.0";
+export const PROMPT_CONTRACT_VERSION = "1.2.1";
 
 function compact(text) {
   return String(text ?? "").replace(/\r\n/g, "\n").trim();
@@ -44,17 +47,20 @@ function buildHardRules(state) {
   const lines = [
     `- 正文字数：目标 ${CHAPTER_LENGTH.targetMin}–${CHAPTER_LENGTH.targetMax} 字，硬下限 ${CHAPTER_LENGTH.hardMin}，硬上限 ${CHAPTER_LENGTH.hardMax}；超过硬区间或低于硬下限视为未完成。`,
     `- 破折号：单章 ${DASH_LIMIT.perChapter} 处，全书累计 ≤${DASH_LIMIT.book} 处；禁止用破折号拼碎句或代替标点。`,
-    `- 高敏辱骂/粗口/低俗词：0 处（共 ${HIGH_SENSITIVE_WORDS.length} 个，完整词表见 platform-rules.mjs）。`,
+    `- 高敏词分层：严格脏话/低俗侮辱全文 0 处（${STRICT_SENSITIVE_WORDS.length} 个）；剧情口角词（${DIALOGUE_CONFLICT_INSULTS.slice(0, 10).join("、")} 等）只允许出现在引号对白内，每章 ≤${DIALOGUE_INSULT_BUDGET.maxPerChapterInDialogue} 处，旁白 0 处。`,
     `- 禁用句式：不是……而是 / 不是……，是 / 并非……而是，0 处。`,
     `- 高辨识度 AI 套话/模板词：0 处（如 ${STRONG_CLICHES.slice(0, 10).join("、")} 等；完整词表见 prose-style.mjs）。`,
     `- 弱模板词（${WEAK_CLICHES.join("、")}）：每千字 ≤1 处，全章保底允许 2 处；预算 = max(2, floor(字数÷1000))，只替换重复或连段堆叠，不逐词清零。`,
     "- 比喻/比拟：每千字 ≤3 处且全章至少允许 2 处；优先白描与精准动词。",
 
-    `- 段落：目标 ${WORKPLACE_RULES.paragraphTargetMin}–${WORKPLACE_RULES.paragraphTargetMax} 字，硬上限 ${WORKPLACE_RULES.paragraphHardMax} 字（独立对白短句不适用下限）；禁止行尾逗号/顿号/分号处硬换行，禁止无意义碎片单句分行。`,
+    `- 对话节奏：正文 ≥${DIALOGUE_RHYTHM.minCharCountForTurnGate} 字时，普通题材至少 ${DIALOGUE_RHYTHM.generalTurnHardMin} 轮，推荐 ${DIALOGUE_RHYTHM.generalTurnTargetMin}–${DIALOGUE_RHYTHM.generalTurnTargetMax} 轮；职场至少 ${DIALOGUE_RHYTHM.workplaceTurnHardMin} 轮且对话占比 ≥${Math.round(WORKPLACE_RULES.dialogueRatio * 100)}%；章节卡显式 dialogueMode: solo 时放宽至 ≥${DIALOGUE_RHYTHM.soloChapterTurnHardMin} 轮。禁止寒暄凑轮数；对话单独成段，换人说话必换行，不同角色台词不得混在同一段；同一人简短动作/神态可与该人台词同段。相邻双引号真实发言之间无叙述、完整发言后出现明确换人/应答信号、同段真实发言达到 ${DIALOGUE_RHYTHM.maxSameParagraphSpeechesHard} 组均为硬阻断；两组完整发言中间叙述超过 ${DIALOGUE_RHYTHM.sameParagraphMiddleNarrationAdvisoryChars} 字且无明确换人词时提示复核，同一人以逗号收尾的插入语放行。连续裸对白建议 ≤3 段，达到 ${DIALOGUE_RHYTHM.maxConsecutiveBareDialogueHard} 段硬阻断；单人发言建议 ≤${DIALOGUE_RHYTHM.singleSpeechAdvisoryMaxChars} 字，超过 ${DIALOGUE_RHYTHM.singleSpeechHardMaxChars} 字硬阻断。`,
+    `- 段落：目标 ${WORKPLACE_RULES.paragraphTargetMin}–${WORKPLACE_RULES.paragraphTargetMax} 字，硬上限 ${WORKPLACE_RULES.paragraphHardMax} 字（独立对白短句及含简短动作的单人对话段不受 40 字下限约束，整段仍不得超过 ${WORKPLACE_RULES.paragraphTargetMax} 字目标 / ${WORKPLACE_RULES.paragraphHardMax} 字硬上限）；禁止行尾逗号/顿号/分号处硬换行，禁止无意义碎片单句分行。`,
+    `- 章节名：目标 ${FANQIE_TITLE.targetMin}–${FANQIE_TITLE.targetMax} 字，硬上限 ${FANQIE_TITLE.hardMax} 字，至少 ${FANQIE_TITLE.min} 字；用单一事件、单一动作、单一意象或角色短台词，严禁长句剧透、逗号/冒号/空格切分的双半句、对称对仗与章回体结构。`,
     `- 专名复读：每千字 ≤${NAME_REPEAT.maxPer1k} 次、同段 ≤${NAME_REPEAT.maxInParagraph} 次、连续含名段落 <${NAME_REPEAT.maxConsecutiveParagraphs}；自然切换她/他/动作指代。`,
     "- 结尾：最后两段落在实际事件钩子上，禁止哲理解读/顿悟总结拔高。",
     "- 视角与事实：严格限制视角与知情边界；只写正文已经发生的事实，不把计划、猜测、梦境当作已发生。",
     "- 连续性：不得复演上一章，不复制/近似改写上一章主体事件；上一章只作承接锚点。",
+    "- 称呼与关系温度：主要角色的尊称/姓氏/名字/小名/自称及情绪距离，必须衔接上一章台账；没有剧情铺垫不得突然换称呼或跳变感情/敌意阶段。",
   ];
   if (state?.genre && /workplace|职场/i.test(state.genre)) {
     lines.push(
@@ -161,7 +167,7 @@ function renderContextForCritic(layers) {
 function writerPrompt({ state, layers, chapter, task }) {
   const taskLabel = task === "short_write" ? "短篇章节" : "章节";
   const outputFormat = `## 输出合同（最后强调）
-- 只输出第 ${chapter} 章的完整草稿：首行 \`## 第${chapter}章 <短标题>\`（短标题 ${FANQIE_TITLE.min}–${FANQIE_TITLE.targetMax} 字，硬上限 ${FANQIE_TITLE.hardMax}），空一行后直接接纯净正文。
+ - 只输出第 ${chapter} 章的完整草稿：首行 \`## 第${chapter}章 <短标题>\`（短标题 ${FANQIE_TITLE.targetMin}–${FANQIE_TITLE.targetMax} 字，硬上限 ${FANQIE_TITLE.hardMax}，禁止双半句/对称对仗），空一行后直接接纯净正文。
 - 不输出 frontmatter、摘要、创作说明、节拍提纲、自检清单、字数统计、解释、英文思考过程、\`<think>\` 标签、Markdown 粗体/列表/代码围栏或 \`（本章完）\` 之类的元标记。`;
   return `# ANI Writer 提示词合同（v${PROMPT_CONTRACT_VERSION}）
 
@@ -176,8 +182,8 @@ ${buildHardRules(state)}
 
 ## 本次写作方法
 1. 落笔前先在内部列出 3–5 个场景节拍（每拍：场景目标 → 遭遇阻力 → 局面变化）；节拍提纲绝不写入最终正文。
-2. 开头直接进入上一章结尾后的新行动、压力或决定；每个场景必须有目标、阻力、变化，不写流水账和背景说明。
-3. 展示而非告知；对白有目的、贴合身份与当下权力关系；避免冗余对话标签、连续裸对白和总结式心理结论。
+  2. 开头直接进入上一章结尾后的新行动、压力或决定；写前先在内部列出 3–5 个节拍，把核心冲突和情绪拉扯优先落到实时对话交锋上，均匀分布对话来回，不写流水账和背景说明。
+  3. 展示而非告知；对白有目的、贴合身份与当下权力关系；落笔前核对最多 4 位出场角色的口吻区分、彼此当前称呼与关系阶段，避免冗余对话标签、连续裸对白和总结式心理结论。
 4. 每章至少一项不可撤回推进：新信息、新冲突、关系变化、资源/能力变化或危机升级。
 5. 只写本章；不得提前透支下一章路标，不得复演上一章，不得在正文写出“第X章/上一章/细纲/大纲/前文”等元文本字眼。
 
@@ -214,13 +220,28 @@ ${renderContextForCritic(layers)}
 3. 去 AI 味与阅读质感：按硬规则核查 AI 套话、禁用句式、弱模板词预算、比喻密度、段落、破折号、对话占比（如题材适用）、专名复读；不要重述整篇文档，只列违规证据与最小修法。
 4. 逻辑与节奏：冲突是否具体、因果是否成立、爽点/回报是否兑现、章尾钩子是否落在真实事件上。
 5. 作者本次 brief 是否被尊重；已批准机制迁移约束是否被落实且未带原文证据。
+  6. 对话轮数、段落边界与拉扯质量：结合 preflight 的 dialogueTurns / maxConsecutiveBareDialogue / longSpeechCount / sameParagraphDialogue，核查是否存在换人说话未换行、不同角色台词混挤在同一段；同一人简短动作/神态可与其台词同段。排查寒暄注水、长篇念经、连续裸对白、用概括代替现场交锋与角色口吻趋同。
+  7. 章节名核查：长标题（>${FANQIE_TITLE.hardMax} 字）、双半句拼接、对称/排比或四字+四字工整标题，直接判 repair，并给出 2 个 ${FANQIE_TITLE.targetMin}–${FANQIE_TITLE.targetMax} 字替代短标题。
+  8. 称呼与关系温度连续性：核对主要角色互称、古言尊卑自称及感情/敌意阶段是否自然衔接上一章台账。无铺垫跳变直接判 repair，并标出具体位置。
 
 ## 输出合同（只输出一个 JSON 对象，不要解释或 Markdown 围栏）
 字段按 references/07-file-contracts-and-schemas.md 的 Critic JSON 合同：
 - \`verdict\`: "accepted" | "repair" | "replan"
 - \`summary\`: 一句话验收结论
 - \`issues\`: 数组；每项含唯一 \`id\`（如 "I1"、"I2"）、\`severity\`（critical/high/medium/low）、\`category\`、\`quote\`（原文短摘录）、\`problem\`、\`fixDirection\`；无问题为 []。若启用二审，Verifier 将按这些 id 逐条给出 confirmed/dismissed。
-- \`continuityDelta\`: 只记录最终草稿中已经发生的事实净变化：\`characterUpdates\`, \`worldRules\`, \`threads\`, \`timelineEvents\`, \`changes\`；没有就给空数组
+- \`continuityDelta\`: 只记录最终草稿中已经发生的事实净变化。未变化子字段可省略（缺省按空数组处理）；严禁抄写未变化的人物设定、旧物品清单和完整台账。极简 diff 示例：
+  \`\`\`json
+  {
+    "verdict": "accepted",
+    "summary": "完成本章事件，无连续性硬伤。",
+    "issues": [],
+    "continuityDelta": {
+      "worldFacts": [{"kind": "item", "subject": "铜钥匙", "change": "交给林辰保管"}],
+      "changes": ["林辰拿到铜钥匙并发现暗格"]
+    },
+    "actualTension": {"tension": 62, "emotion": {"kind": "pressure", "intensity": 3}, "function": "escalation", "evidence": ["原文短摘录"], "confidence": 0.9}
+  }
+  \`\`\`
 - \`newCharacterProfiles\`: 新长期角色档案（最多 5 份；正文必须给出可引用外貌特征），无则 []
 - \`actualTension\`: \`{tension: 0-100, emotion:{kind,intensity}, function, evidence:[逐字短摘录], confidence:0-1}\`
 
@@ -368,6 +389,7 @@ export function buildGoldenThreeAuditPrompt({
       `正文字数=${ch.chars ?? "?"}`,
       ch.style ? `破折号=${ch.style.dashHits ?? "?"}` : "",
       ch.style ? `对话占比=${Math.round((ch.style.dialogueRatio ?? 0) * 100)}%` : "",
+      ch.style ? `对话轮数≈${ch.style.dialogueTurns ?? "?"}轮` : "",
       ch.style?.lengthStatus ? `字数状态=${ch.style.lengthStatus}` : "",
     ].filter(Boolean).join("；");
     const text = String(ch.text ?? ch.excerpt ?? "").trim();

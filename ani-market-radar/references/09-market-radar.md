@@ -159,7 +159,7 @@ node <skill_dir>/scripts/market_cli.mjs market-quickstart <project-dir> --pick 1
 node <skill_dir>/scripts/market_cli.mjs market-quickstart <project-dir> --pick feel:growth --mode autonomous_opening --record-pref
 ```
 
-取得 `picked.prompt` 后，转交 `ani-novel-writer` Skill 的 [01-discovery-and-market.md](../../ani-novel-writer/references/01-discovery-and-market.md)：
+取得 `picked.prompt` 后，转交 `ani-novel-plan` Skill 的 01-discovery-and-market.md（见 `ani-novel-plan` 的 01）：
 - **快速开书（`guided`）**：直接输出 3 个差异明显的原创故事候选，等作者选择。
 - **全自动前三章开书（`autonomous_opening`）**：内部择优建齐开书资产并完成第 1–3 章后立即停止、切回 `milestone`。
 
