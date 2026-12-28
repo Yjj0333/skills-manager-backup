@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "87c97c42-c9d5-4a52-a1bc-4fb2f08c698e",
+  "path": "session-handoff",
+  "path_key": "session-handoff",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}
