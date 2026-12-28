@@ -16,6 +16,7 @@ import {
   ORIGINAL_TWELVE_PRESET,
   RULE_CARDS,
   STYLE_RULE_CARD_IDS,
+  WRITING_RULE_CARD_IDS,
   getEnabledRuleCards,
   parseRuleCardIdList,
   resolveRuleCardPreset,
@@ -315,6 +316,7 @@ test("female cliché calibration and context/rule-card defaults are wired", () =
 
 test("init leaves ruleCards absent and legacy state without the field stays disabled", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "ani-upgrade-init-"));
+  const autoDir = await mkdtemp(path.join(os.tmpdir(), "ani-upgrade-init-auto-"));
   try {
     const cli = path.resolve("scripts/novel_cli.mjs");
     const out = execFileSync(process.execPath, [cli, "init", dir, "--title", "自选规则卡测试", "--layout", "standard"], { encoding: "utf8" });
@@ -323,7 +325,19 @@ test("init leaves ruleCards absent and legacy state without the field stays disa
     const stateText = await readFile(path.join(dir, "novel-state.yaml"), "utf8");
     assert.equal(stateText.includes("ruleCards:"), false);
     assert.deepEqual(getEnabledRuleCards(result.state), []);
+    assert.equal(result.ruleCardsPrompt.required, true);
+    assert.ok(result.ruleCardsPrompt.message.includes("文风卡"));
+    assert.ok(result.ruleCardsPrompt.message.includes("规则卡"));
+    assert.equal(result.ruleCardsPrompt.styleCards.length, 12);
+    assert.equal(result.ruleCardsPrompt.writingRuleCards.length, 15);
+    assert.equal(WRITING_RULE_CARD_IDS.length, 15);
+
+    const autoOut = execFileSync(process.execPath, [cli, "init", autoDir, "--title", "自动开篇规则卡测试", "--layout", "standard", "--mode", "autonomous_opening"], { encoding: "utf8" });
+    const autoResult = JSON.parse(autoOut);
+    assert.equal(autoResult.state.ruleCards, undefined);
+    assert.equal(autoResult.ruleCardsPrompt.required, false);
   } finally {
     await rm(dir, { recursive: true, force: true });
+    await rm(autoDir, { recursive: true, force: true });
   }
 });

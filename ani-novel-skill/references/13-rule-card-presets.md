@@ -32,7 +32,7 @@ node <skill_dir>/scripts/novel_cli.mjs rule-cards <novel-dir> --only mobile-shor
 ```
 
 - 结果写入 `novel-state.yaml` 的 `ruleCards: { preset, enabled[] }`；不会修改稳定正文、大纲或台账。
-- `init` 不自动装配规则卡。开书时须先展示套餐/单卡/暂不启用菜单，只有作者显式选择后才运行本命令。
+- `init` 不自动装配规则卡（`state.ruleCards` 保持未设置），但会返回 `ruleCardsPrompt` 菜单数据；**建书时必须向作者展示并提示选择文风卡（12 张，建议单选 1 张）和写作规则卡（快捷套餐或 15 张单卡），或明确暂不启用**，待作者回复后再用本命令落盘（明确选暂不启用可用 `--preset none` 记录已确认关闭）。
 - 未知 id 抛 `RULE_CARD_UNKNOWN`（退出码 2）并列出可用 id；未知 preset 抛 `RULE_CARD_PRESET_UNKNOWN`。
 - 启用后，`assemble-context` 返回 `layers.ruleCards`（按库中固定顺序），`budget.sections.ruleCardsCount` 记录数量；`build-prompt` 的 Writer / Repair / Expand / Trim 与 Critic 提示词会注入“作者启用的写作规则卡（补充约束；冲突时硬规则/章节卡/作者 brief 优先）”。`styleSample` 仍只注入 Writer/修复侧，不进入 Critic；规则卡是作者规则，Critic 可见以便检查。
 

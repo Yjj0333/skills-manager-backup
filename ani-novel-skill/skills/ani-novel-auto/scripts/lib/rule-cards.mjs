@@ -227,6 +227,7 @@ export const RULE_CARDS = Object.freeze([
 export const RULE_CARD_MAP = new Map(RULE_CARDS.map((c) => [c.id, c]));
 export const ORIGINAL_TWELVE_PRESET = Object.freeze(RULE_CARDS.filter((c) => c.defaultOn).map((c) => c.id));
 export const STYLE_RULE_CARD_IDS = Object.freeze(RULE_CARDS.filter((c) => c.group === "文风卡").map((c) => c.id));
+export const WRITING_RULE_CARD_IDS = Object.freeze(RULE_CARDS.filter((c) => c.group !== "文风卡").map((c) => c.id));
 export const ALL_RULE_CARD_IDS = Object.freeze(RULE_CARDS.map((c) => c.id));
 export const LEAN_PRESETS = Object.freeze({
   "core-lean": ["mobile-short-paragraphs", "no-setting-dump", "dialogue-drives-plot"],
@@ -269,5 +270,21 @@ export function describeRuleCards(state) {
     enabled: enabledIds,
     enabledCount: enabledIds.length,
     cards: RULE_CARDS.map((c) => ({ ...c, enabled: enabledIds.includes(c.id) })),
+  };
+}
+
+export function buildInitRuleCardsPrompt(mode = "milestone") {
+  const styleCards = RULE_CARDS.filter((c) => c.group === "文风卡").map((c) => ({ id: c.id, name: c.name }));
+  const writingRuleCards = RULE_CARDS.filter((c) => c.group !== "文风卡").map((c) => ({ id: c.id, name: c.name, group: c.group }));
+  const required = mode !== "autonomous_opening";
+  return {
+    required,
+    message: required
+      ? "建书后必须先向作者展示并提示选择：1）文风卡（12 张，默认关闭，建议每书单选 1 张）；2）写作规则卡（15 张，或快捷套餐 female-core/female-nocp/core-lean/original-12）；或明确回复暂不启用。未经作者选择不得自动开启。"
+      : "全自动开篇模式未获显式选择时保持文风卡与写作规则卡关闭；若作者在指令中指定则按指令写入。",
+    presets: ["female-core", "female-nocp", "core-lean", "original-12", "none"],
+    styleCards,
+    writingRuleCards,
+    commandHint: "node <skill_dir>/scripts/novel_cli.mjs rule-cards <novel-dir> --preset <套餐> --enable <文风卡id>（或 --only <id列表> / --preset none）",
   };
 }

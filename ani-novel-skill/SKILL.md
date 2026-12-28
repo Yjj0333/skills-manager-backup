@@ -21,7 +21,7 @@ description: >-
 | `ani-market-radar` | [09 扫榜与选卡](./references/09-market-radar.md)。仅采公开元数据，先汇报榜单，确认范围后只读分析，选卡后交立项 |
 | `ani-meme-radar` | [15 热梗与选用](./references/15-meme-radar.md)。新书 init 加 `--prepare-memes` 一次备库，日后只查本地。手动有合适的才供选择，整卷自动按喜剧程度择优。用 `scripts/meme_cli.mjs` 查本书状态、匹配与历史 |
 | `ani-novel-deconstruct` | [06 拆书与迁移](./references/06-deconstruction-and-adaptation.md)。分批做 70 维分析与证据核验，机制提案须经作者审批 |
-| `ani-novel-plan` | [08 建库](./references/08-obsidian-vault.md)、[01 选题](./references/01-discovery-and-market.md)、[02 双蓝图与台账](./references/02-blueprint-ledger-characters.md)、[03 分卷与张力](./references/03-volume-and-tension.md)、[07 文件合同](./references/07-file-contracts-and-schemas.md)、[13 规则卡](./references/13-rule-card-presets.md)。15 张卡默认关闭，立项后由作者选择 |
+| `ani-novel-plan` | [08 建库](./references/08-obsidian-vault.md)、[01 选题](./references/01-discovery-and-market.md)、[02 双蓝图与台账](./references/02-blueprint-ledger-characters.md)、[03 分卷与张力](./references/03-volume-and-tension.md)、[07 文件合同](./references/07-file-contracts-and-schemas.md)、[13 规则卡](./references/13-rule-card-presets.md)。27 张卡（15 张规则卡 + 12 张文风卡）默认关闭，建书时必须提示作者选择文风卡和规则卡（或暂不启用） |
 | `ani-novel-draft` | [04 写章与 Critic](./references/04-chapter-production-and-critique.md)、[12 提示词、二审与黄金三章](./references/12-prompt-contracts.md)。先组装上下文，3–5 节拍成文，预检、独立验收、提交，按报告定向修稿 |
 | `ani-novel-auto` | [11 整卷状态机](./references/11-auto-volume.md) 与 04、12。开篇只限授权的 1–3 章，整卷需另行授权 |
 | `ani-novel-publish` | [05 跨章审查与导出](./references/05-project-review-and-export.md)、[10 签约与卡档](./references/10-fanqie-signing-and-publishing.md)、[14 番茄发布](./references/14-fanqie-publisher-bridge.md) 与 07。按报告复审、核验证据、审计上传版、交付 TXT；作者要求时用 `export-laobai-json` 只读导出码字老白工程 JSON |
