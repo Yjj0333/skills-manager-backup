@@ -72,7 +72,7 @@
 - **作者选择后**：先复述其选中的频道、核心优势、首次兑现与连载循环，再进入 [02-blueprint-ledger-characters.md](./02-blueprint-ledger-characters.md) 生成两份发动机明显不同的蓝图。若作者混合候选，**只能保留一个主发动机**，其余元素服务于它，不做平均拼盘。
 - **规则卡自选步骤（开书显式确认，默认全部关闭）**：立项确认、进入正文前必须展示一次选择菜单。未经作者明确回复编号或预设，绝不自动开启任何规则卡。
   1. **快捷套餐**：`female-core`（女频感情精简 4 卡）、`female-nocp`（女频无 CP 精简 4 卡）、`core-lean`（通用精简 3 卡）、`original-12`（老白爽文 12 卡）。
-  2. **15 张单卡自由勾选**：基础节奏（`mobile-short-paragraphs`、`no-setting-dump`、`dialogue-drives-plot`、`chapter-end-hook`、`golden-three-opening`）、女频感情与无 CP（`female-emotion-push-pull`、`no-cp-career`）、爽文金手指与战力（`ban-ai-cliches`、`content-safety-line`、`character-no-ooc`、`payoff-density`、`face-slap-three-beats`、`cheat-secrecy`、`power-no-regression`）、视角（`first-person-immersion`）。作者可直接回复编号或 id 组合。
+  2. **27 张单卡自由勾选（15 张写作规则卡 + 12 张可选文风卡，文风卡默认关闭、建议每书单选 1 张）**：基础节奏（`mobile-short-paragraphs`、`no-setting-dump`、`dialogue-drives-plot`、`chapter-end-hook`、`golden-three-opening`）、女频感情与无 CP（`female-emotion-push-pull`、`no-cp-career`）、爽文金手指与战力（`ban-ai-cliches`、`content-safety-line`、`character-no-ooc`、`payoff-density`、`face-slap-three-beats`、`cheat-secrecy`、`power-no-regression`）、视角（`first-person-immersion`）、文风卡（`urban-absurd-comedy`、`modern-sweet-light`、`suspense-cold-narrative`、`system-banter`、`historical-intrigue`、`ancient-household-subtle`、`era-slice-of-life`、`apocalypse-survival`、`xianxia-classical`、`urban-wealth-wish`、`fantasy-hotblooded`、`regret-angst-chase`）。作者可直接回复编号或 id 组合。
   3. **暂不启用**：回复“暂不启用/关闭”，保持 `ruleCards` 为空。
   作者选定后才调用 `novel_cli.mjs rule-cards <novel-dir> --preset <name>` 或 `--only <id1,id2>` 落盘。已有老书缺少 `ruleCards` 字段时继续按空数组处理，保持向后兼容。
 

@@ -22,7 +22,7 @@ description: >-
 建新书用 `init <目录> --prepare-memes`，保留其他立项参数，联网只在首次准备。离线开书加 `--offline`。已建书用 `node <skill_dir>/scripts/meme_cli.mjs prepare <目录>`，绑定后重复调用不联网。备库失败继续立项，不重复 init。把全书喜剧程度、谁会接梗、谁听不懂、何时收住写入蓝图和人物卡，临时梗不固化成设定。按作者指定的风格用 `settings <目录> --style normal|comedy|absurd|serious|off|auto --confirm`。
 
 1. 按 [02](./references/02-blueprint-ledger-characters.md) 和 [07](./references/07-file-contracts-and-schemas.md) 分开写世界设定与叙事蓝图、总纲、每人独立人物卡、台账和全书曲线。人物卡须含具象外貌辨识特征、动机、知情边界及不可漂移项。台账只登记正文已发生的事实，禁止预写未来转折。
-2. 按 [13](./references/13-rule-card-presets.md) 展示 15 张规则卡。快捷选择 `female-core`、`female-nocp`、`core-lean`、`original-12`，也可自由选卡或暂不开启。默认关闭，先 `rule-cards <目录> --list`，作者明确选择后才用 `--preset` 或 `--only` 写入。硬门禁始终优先。
+2. 按 [13](./references/13-rule-card-presets.md) 展示 27 张规则卡（含 12 张可选文风卡，文风卡建议单选 1 张）。快捷选择 `female-core`、`female-nocp`、`core-lean`、`original-12`，也可自由选卡或暂不开启。默认关闭，先 `rule-cards <目录> --list`，作者明确选择后才用 `--preset` 或 `--only` 写入。硬门禁始终优先。
 3. 长篇按 [03](./references/03-volume-and-tension.md) 划分卷目标、高潮和逐章六要素章节卡。卷计划与曲线逐章对应，保留作者锁定节点。角色死亡、核心 CP 和结局先给 2–3 个选项。短篇可凭精简总纲和台账进入写作，跳过分卷。
 4. 核对权威文件后用 `sync-hashes` 同步，必要时校准 `--align-basis`，运行 `validate`。说明计划范围、张力与待定项。仅在作者确认当前卷后执行 `sync-hashes <目录> --confirm-plan`。计划变更需重新校准和确认，禁止代签或绕过门禁。
 

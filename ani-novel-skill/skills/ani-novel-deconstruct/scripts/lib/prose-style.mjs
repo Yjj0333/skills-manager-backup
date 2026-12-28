@@ -220,11 +220,26 @@ export function extractDialogueSegments(text, options = {}) {
       const innerChars = compactChars(inner);
       const before = paragraph.slice(0, match.index);
       const after = paragraph.slice(match.index + segment.length);
+      const hasSpokenChar = /[\p{L}\p{N}]/u.test(inner);
       const hasSpeechPunctuation = /[。！？…，、；：,.!?;:]/.test(inner);
-      const hasDialogueContext = startsWithQuote
-        || /[：:，,；;。！？!?]\s*$/.test(before)
-        || /^\s*(?:说|问|答|骂|喊|低声|冷声|笑着|开口)/.test(after);
-      const real = innerChars >= minRealSpeechChars && (hasSpeechPunctuation || hasDialogueContext);
+      const hasTerminalOrClausePunct = /[。！？…，,.!?]/.test(inner);
+      const startsAtParagraph = match.index === 0;
+      const isQuoteOnlyParagraph = startsAtParagraph && after.trim() === "";
+      const precededByPunct = /[：:，,；;。！？!?]\s*$/.test(before);
+      const precededByQuote = /[”」』"]\s*[，,。！？!?\s]*$/.test(before);
+      const precededBySpeechColon = /(?:说|问|答|骂|喊|道|回|吼|叫|应|低声|冷声|轻声|笑着|开口)[：:]\s*$/.test(before);
+      const followedBySpeechVerb = /^\s*(?:说|问|答|骂|喊|低声|冷声|笑着|开口)/.test(after);
+      const hasDialogueContext = startsWithQuote || precededByPunct || followedBySpeechVerb;
+      const standardRealSpeech = innerChars >= minRealSpeechChars && (hasSpeechPunctuation || hasDialogueContext);
+      const shortRealSpeech = innerChars > 0
+        && innerChars < minRealSpeechChars
+        && hasSpokenChar
+        && (
+          (hasTerminalOrClausePunct && (startsAtParagraph || precededByPunct || precededByQuote || followedBySpeechVerb))
+          || isQuoteOnlyParagraph
+          || (precededBySpeechColon && /^[。！？!?\s]*$/.test(after))
+        );
+      const real = standardRealSpeech || shortRealSpeech;
       if (real) {
         result.push({
           segment,

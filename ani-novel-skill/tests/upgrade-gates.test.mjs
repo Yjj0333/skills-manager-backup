@@ -12,7 +12,14 @@ import {
   DIALOGUE_INSULT_BUDGET,
   STRICT_SENSITIVE_WORDS,
 } from "../scripts/lib/platform-rules.mjs";
-import { RULE_CARDS, getEnabledRuleCards, resolveRuleCardPreset } from "../scripts/lib/rule-cards.mjs";
+import {
+  ORIGINAL_TWELVE_PRESET,
+  RULE_CARDS,
+  STYLE_RULE_CARD_IDS,
+  getEnabledRuleCards,
+  parseRuleCardIdList,
+  resolveRuleCardPreset,
+} from "../scripts/lib/rule-cards.mjs";
 import { analyzeChapterTitle, analyzeDialogueRhythm, analyzeProseStyle } from "../scripts/lib/prose-style.mjs";
 import { buildPromptContract, PROMPT_CONTRACT_VERSION } from "../scripts/lib/prompt-contracts.mjs";
 
@@ -137,15 +144,34 @@ test("workplace short same-speaker action dialogue is exempt from short narratio
 
 test("rule-card prompt and reference descriptions stay aligned", async () => {
   const document = await readFile(path.resolve("references/13-rule-card-presets.md"), "utf8");
-  for (const id of ["mobile-short-paragraphs", "dialogue-drives-plot"]) {
+  assert.equal(RULE_CARDS.length, 27);
+  assert.equal(ORIGINAL_TWELVE_PRESET.length, 12);
+  assert.equal(STYLE_RULE_CARD_IDS.length, 12);
+  for (const id of STYLE_RULE_CARD_IDS) {
     const card = RULE_CARDS.find((item) => item.id === id);
-    assert.ok(document.includes(card.text));
-    assert.ok(document.includes(card.compatNote));
+    assert.equal(card.group, "文风卡");
+    assert.equal(card.defaultOn, false);
+  }
+  for (const id of ["mobile-short-paragraphs", "dialogue-drives-plot", ...STYLE_RULE_CARD_IDS]) {
+    const card = RULE_CARDS.find((item) => item.id === id);
+    assert.ok(document.includes(card.text), id + " text missing");
+    assert.ok(document.includes(card.compatNote), id + " compatNote missing");
   }
   for (let number = 1; number <= RULE_CARDS.length; number += 1) {
     const heading = number + ". **" + RULE_CARDS[number - 1].name + "**";
     assert.equal(document.split(heading).length - 1, 1);
   }
+  assert.equal(resolveRuleCardPreset("original-12").length, 12);
+  assert.equal(resolveRuleCardPreset("all").length, 27);
+  assert.deepEqual(
+    parseRuleCardIdList("regret-angst-chase,urban-absurd-comedy"),
+    ["urban-absurd-comedy", "regret-angst-chase"],
+  );
+  const styleLayers = { ruleCards: getEnabledRuleCards({ ruleCards: { enabled: ["urban-wealth-wish"] } }) };
+  const writerWithStyle = buildPromptContract({ state: {}, layers: styleLayers, role: "writer", task: "write_chapter", chapter: 1 });
+  const criticWithStyle = buildPromptContract({ state: {}, layers: styleLayers, role: "critic", task: "critic", chapter: 1, draft: "## 第1章 夜雨账本\n\n她停下脚步。" });
+  assert.ok(writerWithStyle.prompt.includes("都市神豪爽文风"));
+  assert.ok(criticWithStyle.prompt.includes("都市神豪爽文风"));
   const source = await readFile(path.resolve("scripts/lib/rule-cards.mjs"), "utf8");
   const reference = await readFile(path.resolve("references/13-rule-card-presets.md"), "utf8");
   const cardOne = "换人说话必换行；同一人的简短动作/神态（≤1 句）可与该人对话同段；关键反转、打脸台词单独成段并放在段首。";
@@ -154,6 +180,45 @@ test("rule-card prompt and reference descriptions stay aligned", async () => {
   assert.ok(reference.includes("换人说话必换行；同一人的简短动作/神态（≤1 句）可与该人对话同段；关键反转、打脸台词单独成段并放在段首"));
   assert.ok(source.includes(cardEight));
   assert.ok(reference.includes(cardEight));
+});
+
+test("short 1-3 char standalone replies count as dialogue while inline quoted terms stay excluded", () => {
+  const shortTurns = analyzeDialogueRhythm(["小周问老陈：“走吗？”", "“走。”", "“就这？”", "她冷声：“滚！”"]);
+  assert.equal(shortTurns.dialogueParagraphCount, 4);
+  assert.equal(shortTurns.dialogueTurns, 2);
+
+  for (const nonDialogue of [
+    "她提到“白月光”三个字，随后合上账册。",
+    "“白月光”三个字让她顿住。",
+    "她把“废物”两个字写在纸上。",
+    "这叫“班味”，年轻人常挂在嘴边。",
+    "账本上印着“一、二”两栏。",
+    "门牌上写着：“仓库”。",
+    "她写下“快跑！”。",
+    "“……”",
+  ]) {
+    assert.equal(analyzeDialogueRhythm([nonDialogue]).dialogueParagraphCount, 0, nonDialogue);
+  }
+
+  const fiveBare = style(bodyWithDialogue(["“第一句交给我。”", "“账本在这里。”", "“走。”", "“门外有人。”", "“我已经看见了。”"]));
+  assert.equal(fiveBare.maxConsecutiveBareDialogue, 5);
+  assert.ok(fiveBare.warnings.some((message) => message.includes("连续裸对白 5 段")));
+
+  for (const samePara of ["“走。”“滚！”", "林岚盯着他：“走。”“滚！”", "“走。”对方反问：“凭什么？”"]) {
+    const result = style(samePara);
+    assert.equal(result.sameParagraphDialogueHardCount, 1, samePara);
+    assert.equal(result.passed, false, samePara);
+  }
+
+  const shortAside = style("“对，”她推过账本，“就是这样。”");
+  assert.equal(shortAside.passed, true);
+  assert.deepEqual(shortAside.warnings, []);
+  assert.deepEqual(shortAside.advisories, []);
+
+  const workplaceShort = style(bodyWithDialogue(["“走。”", "她问：“走？”"]), { workplace: true });
+  assert.equal(workplaceShort.advisories.some((message) => message.includes("不足 40 字的纯叙述段")), false);
+  const workplaceTerm = style("她把“废物”两个字写在纸上。", { workplace: true });
+  assert.ok(workplaceTerm.advisories.some((message) => message.includes("不足 40 字的纯叙述段")));
 });
 
 test("writer prompt and exported prompt version include dialogue paragraph boundary rule", () => {

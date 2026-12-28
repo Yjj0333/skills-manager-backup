@@ -77,7 +77,7 @@ ani-novel-skill/
 │  ├─ 10-fanqie-signing-and-publishing.md       # 番茄签约路线、卡档字数、投稿运营与审稿红线
 │  ├─ 11-auto-volume.md                         # 整卷全自动状态机、节点复审与卷末报告
 │  ├─ 12-prompt-contracts.md                    # Prompt 合同、上下文预算、诊断修复、草稿清洗与快照、文风母本、抽卡
-│  ├─ 13-rule-card-presets.md                   # 作者写作规则卡（15 张老白同款预设）的启用与注入
+│  ├─ 13-rule-card-presets.md                   # 作者写作规则卡（15 张写作规则卡 + 12 张文风卡预设）的启用与注入
 │  ├─ 14-fanqie-publisher-bridge.md             # 番茄两阶段发布合同
 │  └─ 15-meme-radar.md                          # 公开搜梗、按章选用与撤回
 ├─ scripts/
