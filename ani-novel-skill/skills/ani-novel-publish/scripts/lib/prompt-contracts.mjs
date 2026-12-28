@@ -15,7 +15,7 @@ import {
 } from "./platform-rules.mjs";
 import { STRONG_CLICHES, WEAK_CLICHES } from "./prose-style.mjs";
 
-export const PROMPT_CONTRACT_VERSION = "1.2.1";
+export const PROMPT_CONTRACT_VERSION = "1.3.1";
 
 function compact(text) {
   return String(text ?? "").replace(/\r\n/g, "\n").trim();
@@ -56,7 +56,10 @@ function buildHardRules(state) {
     `- 对话节奏：正文 ≥${DIALOGUE_RHYTHM.minCharCountForTurnGate} 字时，普通题材至少 ${DIALOGUE_RHYTHM.generalTurnHardMin} 轮，推荐 ${DIALOGUE_RHYTHM.generalTurnTargetMin}–${DIALOGUE_RHYTHM.generalTurnTargetMax} 轮；职场至少 ${DIALOGUE_RHYTHM.workplaceTurnHardMin} 轮且对话占比 ≥${Math.round(WORKPLACE_RULES.dialogueRatio * 100)}%；章节卡显式 dialogueMode: solo 时放宽至 ≥${DIALOGUE_RHYTHM.soloChapterTurnHardMin} 轮。禁止寒暄凑轮数；对话单独成段，换人说话必换行，不同角色台词不得混在同一段；同一人简短动作/神态可与该人台词同段。相邻双引号真实发言之间无叙述、完整发言后出现明确换人/应答信号、同段真实发言达到 ${DIALOGUE_RHYTHM.maxSameParagraphSpeechesHard} 组均为硬阻断；两组完整发言中间叙述超过 ${DIALOGUE_RHYTHM.sameParagraphMiddleNarrationAdvisoryChars} 字且无明确换人词时提示复核，同一人以逗号收尾的插入语放行。连续裸对白建议 ≤3 段，达到 ${DIALOGUE_RHYTHM.maxConsecutiveBareDialogueHard} 段硬阻断；单人发言建议 ≤${DIALOGUE_RHYTHM.singleSpeechAdvisoryMaxChars} 字，超过 ${DIALOGUE_RHYTHM.singleSpeechHardMaxChars} 字硬阻断。`,
     `- 段落：目标 ${WORKPLACE_RULES.paragraphTargetMin}–${WORKPLACE_RULES.paragraphTargetMax} 字，硬上限 ${WORKPLACE_RULES.paragraphHardMax} 字（独立对白短句及含简短动作的单人对话段不受 40 字下限约束，整段仍不得超过 ${WORKPLACE_RULES.paragraphTargetMax} 字目标 / ${WORKPLACE_RULES.paragraphHardMax} 字硬上限）；禁止行尾逗号/顿号/分号处硬换行，禁止无意义碎片单句分行。`,
     `- 章节名：目标 ${FANQIE_TITLE.targetMin}–${FANQIE_TITLE.targetMax} 字，硬上限 ${FANQIE_TITLE.hardMax} 字，至少 ${FANQIE_TITLE.min} 字；用单一事件、单一动作、单一意象或角色短台词，严禁长句剧透、逗号/冒号/空格切分的双半句、对称对仗与章回体结构。`,
-    `- 专名复读：每千字 ≤${NAME_REPEAT.maxPer1k} 次、同段 ≤${NAME_REPEAT.maxInParagraph} 次、连续含名段落 <${NAME_REPEAT.maxConsecutiveParagraphs}；自然切换她/他/动作指代。`,
+    "- 对白归属与指代清晰（所有题材）。说话人清晰 ＞ 对白自然流畅 ＞ 减少专名重复 ＞ 精简提示语。初读到本句就能分清谁对谁说。开场点清双方，电话、语音或隔门交谈分清两端。回忆结束先接回眼前的声音或动作，换话题时若可能跟丢，及时点明谁接话。",
+    "- 转述分清当前发言者、听者与原话主人，核对“我、你、他”的视角。三人以上换人、同一人跨段续说、同性角色的“她/他”有多个指向时，用称呼、能辨认人物的动作或声音提示。可直写姓名加“问、说”。别把听者的动作当成说者提示。",
+    "- 归属明确的短对答可省标签。有意隐藏身份时保留悬念，仍要能跟住说话的是哪一方。不要为凑动作反复喝水、抬头、挑眉。",
+    `- 专名复读：每千字 ≤${NAME_REPEAT.maxPer1k} 次、同段 ≤${NAME_REPEAT.maxInParagraph} 次、连续含名段落 <${NAME_REPEAT.maxConsecutiveParagraphs}；仅在指向唯一时改用代词。超限先删别处冗余称名或换清楚的称呼，保留必要的说话人提示。`,
     "- 结尾：最后两段落在实际事件钩子上，禁止哲理解读/顿悟总结拔高。",
     "- 视角与事实：严格限制视角与知情边界；只写正文已经发生的事实，不把计划、猜测、梦境当作已发生。",
     "- 连续性：不得复演上一章，不复制/近似改写上一章主体事件；上一章只作承接锚点。",
@@ -124,6 +127,8 @@ function renderContextForWriter(layers) {
   }
   const ruleCards = renderRuleCards(layers);
   if (ruleCards) parts.push(section("作者启用的写作规则卡（补充约束；冲突时硬规则优先）", ruleCards));
+  if (layers?.memeHint) parts.push(section("本章可选笑点（作者已选）",
+    "下方仅为创作素材。服从章节卡、时代和人物口吻，最多用一次，避免照搬流行语。读者不懂梗也要读得通，冲突就舍弃。\n" + renderJson(layers.memeHint)));
   return parts.join("\n");
 }
 
@@ -183,7 +188,7 @@ ${buildHardRules(state)}
 ## 本次写作方法
 1. 落笔前先在内部列出 3–5 个场景节拍（每拍：场景目标 → 遭遇阻力 → 局面变化）；节拍提纲绝不写入最终正文。
   2. 开头直接进入上一章结尾后的新行动、压力或决定；写前先在内部列出 3–5 个节拍，把核心冲突和情绪拉扯优先落到实时对话交锋上，均匀分布对话来回，不写流水账和背景说明。
-  3. 展示而非告知；对白有目的、贴合身份与当下权力关系；落笔前核对最多 4 位出场角色的口吻区分、彼此当前称呼与关系阶段，避免冗余对话标签、连续裸对白和总结式心理结论。
+  3. 展示而非告知；对白有目的、贴合身份与当下权力关系；落笔前核对最多 4 位出场角色的口吻区分、彼此当前称呼与关系阶段，顺读对白，确认不用回看就能辨人再删冗余提示，避免连续裸对白和总结式心理结论。
 4. 每章至少一项不可撤回推进：新信息、新冲突、关系变化、资源/能力变化或危机升级。
 5. 只写本章；不得提前透支下一章路标，不得复演上一章，不得在正文写出“第X章/上一章/细纲/大纲/前文”等元文本字眼。
 
@@ -223,6 +228,8 @@ ${renderContextForCritic(layers)}
   6. 对话轮数、段落边界与拉扯质量：结合 preflight 的 dialogueTurns / maxConsecutiveBareDialogue / longSpeechCount / sameParagraphDialogue，核查是否存在换人说话未换行、不同角色台词混挤在同一段；同一人简短动作/神态可与其台词同段。排查寒暄注水、长篇念经、连续裸对白、用概括代替现场交锋与角色口吻趋同。
   7. 章节名核查：长标题（>${FANQIE_TITLE.hardMax} 字）、双半句拼接、对称/排比或四字+四字工整标题，直接判 repair，并给出 2 个 ${FANQIE_TITLE.targetMin}–${FANQIE_TITLE.targetMax} 字替代短标题。
   8. 称呼与关系温度连续性：核对主要角色互称、古言尊卑自称及感情/敌意阶段是否自然衔接上一章台账。无铺垫跳变直接判 repair，并标出具体位置。
+  9. 对白归属检查。即使预检全过，也按普通读者初读顺序逐段判断，只用读到当句为止的正文。谁在对谁说？本人表达还是转述，原话是谁的？电话两端、回忆结束、话题突转、多人插话或同一人续说时能否跟上？“他、她、对方、那个人”是否有多个合理指向？听者的动作是否会让人误认说话人？若须靠后文反推或回读才能分清，属真实歧义。正常短对答、可辨一方的刻意匿名直接放行，不为缺少姓名或标签报错。
+     确认歧义判 repair。沿用 issues，category 填 dialogue_attribution，quote 逐字摘录最早误读处，problem 指出可能误认的双方或错接的场景，fixDirection 只提能消除歧义的最小局部修改。
 
 ## 输出合同（只输出一个 JSON 对象，不要解释或 Markdown 围栏）
 字段按 references/07-file-contracts-and-schemas.md 的 Critic JSON 合同：
@@ -264,6 +271,7 @@ function verifierPrompt({ state, layers, chapter, draft, issues, extra = {} }) {
 2. 不因“想显得严格”而确认问题；对已达标且证据不足的条目直接 dismissed。
 3. 只输出一个 JSON 数组，覆盖初审每一个 id，不要输出 Markdown 围栏或解释；缺失条目的覆盖率不足视为复核失败。
 4. 不修改正文，不改变作者已确认的设定/结局/CP/主要角色死亡安排。
+5. 对 dialogue_attribution 只用读到引文当句时可见的线索判断。后文揭晓不能消除当时的误读。正常短对答和能跟住发言方的刻意匿名可驳回。
 
 ## 待验收草稿（真实原文）
 \`\`\`markdown
@@ -315,6 +323,7 @@ function repairPrompt({ state, layers, chapter, draft, repairInstructions, task,
 ## 不可违背的事实/文风锁
 - 只修改问题清单点名的句子或局部；保留已成立的事件因果、人物姓名与称呼、设定与知情边界、对白信息、关键强度与章尾钩子。
 - 禁止新增主要事件、主要角色、未获授权的重大转折（主要角色死亡、核心 CP 确立/反转、结局走向）；如问题清单与这些事实冲突，停止修改并在正文外说明冲突（仅这一次允许说明）。
+- 定向修稿、扩写、精简和去 AI 味都要保留必要的说话人提示，改后顺读衔接处。遇 dialogue_attribution 只修点名的歧义，优先补最短的称呼、发言动作或转述来源。不要逐句加标签，不改发言者、听者、原意或悬念。扩写仅检查新增内容与原文的衔接，不回改原文。
 - 遵守本文件附带的红线；不得引入新的套话/高敏词/破折号/超长段。字数按上面本次任务要求控制。
 
 ${buildHardRules(state)}
@@ -322,7 +331,7 @@ ${buildHardRules(state)}
 ## 待处理问题清单
 ${items}
 
-${renderContextForWriter(layers)}
+${renderContextForWriter({ ...layers, memeHint: null })}
 
 ## 原文 / 待处理正文
 \`\`\`markdown

@@ -11,6 +11,8 @@ description: >-
 
 ## 动笔前
 
+手动写章前，已有选择、明确跳过或修稿都不再询问。否则用 `node <skill_dir>/scripts/meme_cli.mjs recommend <目录> --chapter N` 只查本地。强匹配才给 1–3 张原创用法卡和 0 跳过，作者选择后用同一脚本 `pick <目录> --chapter N --id <卡ID> --adapt "原创用法" --confirm`。无库或没有好梗就直接写。换梗撤回交 `ani-meme-radar`。依 04 记录实际用法，未经选择不插梗。
+
 1. 读 `workflow-next` 和 `status`。未建档或长篇卷计划失效交 `ani-novel-plan`。授权开篇和整卷运行归 `ani-novel-auto`。普通续写只写 1 章即停，明确要求批次才逐章串行，每次最多 5 章，遇审查节点先停。
 2. 用 `assemble-context <目录> --role writer` 读取大纲、章节卡、人物卡、上一章结尾、台账和已批准的机制。核对事实、知情边界、称呼、时间与伏笔，计划中的事不提前入账。保护作者改动与锁定项，主要角色死亡、核心 CP 或结局先给选项。
 3. 用 `build-prompt` 组装当前任务。作者提供样章才用 `style-sample` 记录笔风母本。明确要求双稿才用 `gacha-prompt --focus opening|beats`，只产候选提示。未采用稿可 `snapshot-draft`，用 `list-drafts`、`show-draft` 回看。
@@ -19,7 +21,8 @@ description: >-
 
 - 先列 3–5 个场景节拍，逐拍写目标、阻力与变化。正文简体中文，目标 2000–2500 字，下限 1800。限制视角，用行动与可感细节推进，短标题 4–10 字、硬上限 12，禁对称或双半句。
 - **对话单独成段，换人说话必换行。** 同一人的简短动作或神态可与本人台词同段，关键反转台词独立。叙述段目标 40–130 字，硬上限 150，独立对白可短。禁止碎片分行、逗号换行与破折号。按章节卡应用对话模式与职场门禁。
-- 草稿可单选 `de-AI-writing` 或一种 humanizer 辅助润色。保护剧情、对白、章名和结构，禁用 `good-writing`、`my-writing`。润色后重新验收。
+- 按 04 检查对白归属。回忆后接回当下，转述分清原话主人，换人或续说时让读者跟得上。独立审稿按初读顺序核对谁对谁说，保留自然短对答和刻意匿名。确有歧义才报 `dialogue_attribution`，判 `repair`，引原文、局部修复后复验。
+- 草稿可单选 `de-AI-writing` 或一种 humanizer 辅助润色。保护剧情、对白、章名和结构，去 AI 味、精简、扩写和修稿均保留必要的说话人提示，禁用 `good-writing`、`my-writing`。润色后重新验收。
 - `clean-draft` 去元信息，`check-style` 核对红线与对话，`check-overlap --against N|all` 防复演。按 `repairInstructions` 修复再测，warnings 清零才提交。
 - 独立 Critic 轮只看权威上下文、草稿与预检证据，按 04 输出 JSON，仅写净变化，举证实际张力。高风险结论可用 `apply-verifier` 合并有限二审。最多重写两次，`replan` 或超限交作者，不降标。
 - 仅 `accepted` 可用 `commit-chapter <目录> --chapter N --text draft.md --critic critic.json --title <短标题>` 原子提交新章。同步生成番茄上传版和对照表，用 `audit-upload` 检查。真实发布交 `ani-novel-publish`。

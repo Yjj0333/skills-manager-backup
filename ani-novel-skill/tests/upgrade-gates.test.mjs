@@ -158,7 +158,7 @@ test("rule-card prompt and reference descriptions stay aligned", async () => {
 
 test("writer prompt and exported prompt version include dialogue paragraph boundary rule", () => {
   const result = buildPromptContract({ state: {}, layers: {}, role: "writer", task: "write_chapter", chapter: 1 });
-  assert.equal(PROMPT_CONTRACT_VERSION, "1.2.1");
+  assert.equal(PROMPT_CONTRACT_VERSION, "1.3.1");
   assert.ok(result.prompt.includes("对话单独成段"));
   assert.ok(result.prompt.includes("换人说话必换行"));
   assert.ok(result.prompt.includes("同一人简短动作/神态可与该人台词同段"));

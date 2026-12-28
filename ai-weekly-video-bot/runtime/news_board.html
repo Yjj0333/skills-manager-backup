@@ -13,7 +13,7 @@ article{padding:19px;border:1px solid var(--line);background:white;border-radius
 <header><div class="brand"><svg width="25" height="20" viewBox="0 0 25 20" aria-hidden="true"><path d="M0 18L10 1h5L5 18zm9 0L19 1h5L14 18z" fill="currentColor"/></svg>AI WEEKLY / 05</div>
 <div class="row"><h1>本周 AI 选题室</h1><div class="meta" id="stamp"></div></div><div class="stats" id="stats"></div></header>
 <div class="shell"><nav id="tabs" aria-label="选题专区"></nav><main><aside id="filters"><label>搜索<input id="query" type="search" placeholder="模型、标题、编号…"></label></aside>
-<section><div class="tools"><h2 id="count"></h2><select aria-label="排序" id="sort"><option value="score">综合推荐</option><option value="visual">画面评分</option><option value="heat">热度增长</option><option value="latest">最新发布</option></select></div><div id="cards"></div></section></main></div>
+<section><div class="tools"><h2 id="count"></h2><select aria-label="排序" id="sort"><option value="recommended">综合推荐</option><option value="score">综合分从高到低</option><option value="visual">画面评分</option><option value="heat">热度增长</option><option value="latest">最新发布</option></select></div><div id="cards"></div></section></main></div>
 <footer><div class="bottom"><strong id="total"></strong><span class="muted grow" id="chosen"></span><button id="clear">清空</button><button id="export">导出 JSON</button><button class="solid" id="copy">复制编号</button></div></footer>
 <div id="note" role="status"></div>
 <script type="application/json" id="dataset">%%DATA%%</script>
@@ -36,14 +36,21 @@ function filter(title,values,match){
  for(const v of ["",...values])s.add(new Option(v||"不限",v));
  controls.push(e=>!s.value||match(e,s.value));s.onchange=render;
 }
-filter("分类",unique(events.map(e=>label(e.kind))),(e,v)=>label(e.kind)===v);
+const sources=e=>e.sources.flatMap(s=>[s,...(s.mentions||[])]);
+filter("分类",unique(events.flatMap(e=>sources(e).map(s=>label(s.kind||e.kind)))),(e,v)=>sources(e).some(s=>label(s.kind||e.kind)===v));
 filter("厂商",unique(events.flatMap(e=>e.vendors)),(e,v)=>e.vendors.includes(v));
 filter("发布时间",["24 小时内","3 天内","7 天内"],(e,v)=>Date.parse(data.fetched_at)-Date.parse(e.published_at)<=3600000*({"24 小时内":24,"3 天内":72,"7 天内":168})[v]);
 filter("画面类型",["视频","互动体验","效果对比","原理图表","待核实","画面线索"],(e,v)=>e.evidence.some(x=>x.type===v)||e.visual_state===v||(v==="画面线索"&&e.hint));
-filter("信源",unique(events.flatMap(e=>e.sources.map(s=>s.source))),(e,v)=>e.sources.some(s=>s.source===v));
+filter("信源",unique(events.flatMap(e=>sources(e).map(s=>s.source))),(e,v)=>sources(e).some(s=>s.source===v));
 const reset=append(get("filters"),"button","重置筛选");
 reset.onclick=()=>{get("query").value="";for(const sel of document.querySelectorAll("aside select"))sel.value="";render()};
-append(get("filters"),"div","本期检查 "+data.page_count+" 页，成功 "+data.checked+" 页。画面分只依据公开 HTML 的素材标记。35 分以上列入高画面价值。热度首次记录显示暂无基线。","muted");
+const about=append(get("filters"),"details");
+append(about,"summary","采集与评分说明");
+append(about,"p","本期检查 "+data.page_count+" 页，成功 "+data.checked+" 页。画面分只依据公开正文的素材标记。35 分及以上列入高画面价值，使用前请核实授权和可播放性。");
+append(about,"p","综合推荐兼顾信源多样性，最多为国产重点保留 4 席。综合分按重要性 50%、画面 25%、热度 15%、时效 10% 加权。缺失项不计入分母，热度首次记录显示暂无基线。");
+for(const [name,result] of Object.entries(data.sources_status||{})){
+ if(/^(partial|error)/.test(result))append(about,"div",name.replace(/^rss:/,"")+" · "+(result.startsWith("partial")?"部分抓取失败":"抓取失败"),"tag amber");
+}
 append(get("filters"),"div","请选择后复制编号或导出文件。关闭页面前请保存选择。","muted");
 const metricNames={stars:"Star",points:"HN 积分",comments:"HN 评论",upvotes:"论文点赞",reports:"新增报道来源"};
 function card(e){
@@ -63,10 +70,12 @@ function card(e){
  const line=append(a,"div",undefined,"row numbers");
  append(line,"b","画面 "+(e.visual??"待核实"));append(line,"span",e.heat==null?"暂无基线":(e.rising?"热度 ↑ ":"热度 ")+e.heat);
  link(line,e.url,"主链接 ↗");
- const d=append(a,"details");append(d,"summary",e.sources.length+" 条报道 · 证据与热度");
- for(const s of e.sources){link(d,s.url,s.source+" · "+s.title);for(const m of s.mentions||[])link(d,m.url,m.source+" · "+m.title)}
+ const d=append(a,"details");append(d,"summary",sources(e).length+" 条来源记录 · 证据与热度");
+ for(const s of sources(e))link(d,s.url,s.source+" · "+s.title);
+ if(e.visual==null)append(d,"div",e.checks?.length?"公开正文检查未成功，画面待核实。":"本次未检查正文，画面待核实。","muted");
+ else if(!e.visual)append(d,"div","已检查公开正文，未识别出对应素材标记。","muted");
  for(const x of e.evidence)link(d,x.url,x.type+" · "+x.reason);
- for(const x of e.changes) append(d,"div",metricNames[x.metric]+" "+(x.delta>0?"+":"")+x.delta+"（"+x.per_day+" / 天）","muted");
+ for(const x of e.changes) append(d,"div",metricNames[x.metric]+" "+(x.delta>0?"+":"")+x.delta+"（距上次 "+(x.days<1?Math.max(1,Math.round(x.days*1440))+" 分钟":x.days.toFixed(1)+" 天")+"，折算 "+x.per_day+" / 天）","muted");
  if(e.related.length)append(d,"div","相关选题 "+e.related.join(" · "),"muted");
  return a
 }
@@ -81,8 +90,8 @@ function statusBar(){
 }
 function render(){
  const term=get("query").value.trim().toLowerCase(),key=get("sort").value;
- let rows=events.filter(e=>sections[current](e)&&controls.every(test=>test(e))&&(!term||[e.id,e.vendors.join(" "),...Object.values(guide(e)),...e.sources.flatMap(s=>[s.title,s.source,s.summary])].join(" ").toLowerCase().includes(term)));
- if(key!=="score")rows.sort((a,b)=>key==="latest"?Date.parse(b.published_at)-Date.parse(a.published_at):(b[key]??-1)-(a[key]??-1));
+ let rows=events.filter(e=>sections[current](e)&&controls.every(test=>test(e))&&(!term||[e.id,e.vendors.join(" "),...Object.values(guide(e)),...sources(e).flatMap(s=>[s.title,s.source,s.summary])].join(" ").toLowerCase().includes(term)));
+ if(key!=="recommended")rows.sort((a,b)=>key==="latest"?Date.parse(b.published_at)-Date.parse(a.published_at):(b[key]??-1)-(a[key]??-1));
  get("count").textContent=current+" · "+rows.length;
  get("cards").replaceChildren(...rows.map(card));
  if(!rows.length)append(get("cards"),"div",current==="热度上升"?"暂无可比的上升记录，下一次抓取会继续比较。":"这里暂时没有选题。请切换专区或重置筛选。","empty");

@@ -9,6 +9,7 @@ import vm from "node:vm";
 import { parseYaml, stringifyYaml } from "../scripts/lib/simple-yaml.mjs";
 import { analyzeCooccurrenceRules } from "../scripts/lib/custom-style-rules.mjs";
 import { mergeLedgerWithDiagnostics } from "../scripts/lib/novel-store.mjs";
+import { buildEntries, familyRows } from "../scripts/lib/meme-library.mjs";
 import { buildModularSkills, countSkillMdChars, normalizeSkillMdText } from "../scripts/build-skills.mjs";
 import {
   buildMarketContext,
@@ -1507,10 +1508,11 @@ async function copyBuildSources(tmp) {
   return root;
 }
 
-test("26. buildModularSkills produces 7 self-contained skills that run independently in isolated directories", async () => {
+test("26. buildModularSkills produces 8 self-contained skills that run independently in isolated directories", async () => {
   const expected = {
     "ani-novel-router": [2600, []],
     "ani-market-radar": [2800, ["09"]],
+    "ani-meme-radar": [2800, ["15"]],
     "ani-novel-deconstruct": [2900, ["06"]],
     "ani-novel-plan": [2800, ["01", "02", "03", "07", "08", "13"]],
     "ani-novel-draft": [2800, ["04", "12"]],
@@ -1531,7 +1533,7 @@ test("26. buildModularSkills produces 7 self-contained skills that run independe
     }
     const buildRes = await buildModularSkills(root);
     assert.equal(buildRes.ok, true);
-    assert.equal(buildRes.count, 7);
+    assert.equal(buildRes.count, 8);
     assert.deepEqual(buildRes.warnings, []);
     assert.deepEqual(buildRes.skills.map((s) => s.name), Object.keys(expected));
     assert.deepEqual(await buildModularSkills(root), buildRes);
@@ -1582,6 +1584,14 @@ test("26. buildModularSkills produces 7 self-contained skills that run independe
     assert.match(router, /引导与收尾协议/);
     assert.match(router, /番茄上传版/);
     assert.match(await skillText("ani-market-radar"), /ani-novel-plan/);
+    const memeCli = deployed("ani-meme-radar", "scripts", "meme_cli.mjs");
+    const memes = path.join(tmp, "memes.json");
+    await writeFile(memes, JSON.stringify({ observedAt: new Date().toISOString(), items: [
+      { platform: "douyin", title: "掌柜把点菜听岔了", url: "https://www.douyin.com/video/123" },
+    ] }));
+    const preview = runBin(memeCli, ["scan", "--from-file", memes]);
+    assert.equal(preview.saved, false);
+    assert.equal(preview.cards[0].angle, "听岔了");
     assert.match(await skillText("ani-novel-deconstruct"), /ani-novel-draft/);
     const draft = await skillText("ani-novel-draft");
     assert.match(draft, /对话单独成段，换人说话必换行/);
@@ -2007,6 +2017,160 @@ function credentialCritic(evidence, tension, fn = "escalation") {
   });
 }
 
+// Set ANI_TEST_MEME_HOME to exercise a prepared, read-only catalogue in place of the small fixture.
+test("offline auto-volume keeps a book-local decision across deltas, pause and repair, then cools down", async () => {
+  await withTempDir(async tmp => {
+    const dir = path.join(tmp, "comedy");
+    const home = process.env.ANI_TEST_MEME_HOME || path.join(tmp, "library");
+    const radar = path.resolve(__dirname, "../scripts/meme_cli.mjs");
+    const guard = path.join(tmp, "deny.cjs");
+    const attempts = path.join(tmp, "attempts");
+    await writeFile(guard, "globalThis.fetch = () => { require('node:fs').appendFileSync(process.env.ATTEMPTS, 'x'); throw Error('offline'); };");
+    const invoke = (bin, args, error) => {
+      const env = { ...process.env, ANI_MEME_HOME: home, ATTEMPTS: attempts };
+      try {
+        const response = execFileSync(process.execPath, ["--require", guard, bin, ...args], {
+          env, encoding: "utf8", stdio: "pipe",
+        });
+        assert.equal(error, undefined, "expected " + error);
+        return JSON.parse(response);
+      } catch (err) {
+        if (!err.stderr || !error) throw err;
+        const result = JSON.parse(err.stderr);
+        assert.equal(result.code, error, result.message);
+        return result;
+      }
+    };
+    const local = (cmd, ...flags) => invoke(radar, [cmd, dir, ...flags]);
+    const auto = (cmd, ...flags) => invoke(CLI, ["auto-volume", cmd, dir, ...flags]);
+    const next = () => auto("next", "--with-context", "--delta");
+    if (!process.env.ANI_TEST_MEME_HOME) {
+      const version = "1".repeat(20);
+      const folder = path.join(home, version);
+      await mkdir(folder, { recursive: true });
+      const entries = buildEntries({
+        mj: familyRows("小禾", "| 父亲 | 禾远 | 甲 |\n| 母亲 | 周月 | 乙 |"),
+        dict: [{ title: "各说各话", tags: ["互怼"] }, { title: "听岔", tags: ["听错"] }],
+      }, {});
+      await writeFile(path.join(home, "current.json"), JSON.stringify({ version }));
+      await writeFile(path.join(folder, "info.json"), JSON.stringify({ version, total: entries.length }));
+      await writeFile(path.join(folder, "entries.json"), JSON.stringify(entries));
+    }
+    await seedOpeningNovel(dir);
+    const prepared = local("prepare", "--offline");
+    assert.ok(prepared.ready);
+    assert.equal(local("prepare").reused, true);
+    assert.equal(local("status").version, prepared.version);
+    const chapters = [1, 2, 3, 4];
+    const scene = "轻喜剧。林辰在校园家长会登记父亲姓名，听错称呼，机灵地与同学斗嘴。";
+    const plan = makeVolumePlan(chapters).replace(/推进第(\d+)章目标/g, scene + "推进第$1章目标");
+    await writeFile(path.join(dir, "volumes/volume-001.md"), plan);
+    await writeFile(path.join(dir, "volumes/volume-001-tension.yaml"), stringifyYaml(makeVolumeCurve(chapters)));
+    invoke(CLI, ["sync-hashes", dir, "--align-basis", "--confirm-plan"]);
+    auto("start", "--volume", "1", "--confirm");
+    const first = next();
+    assert.equal(first.action, "write");
+    assert.equal(first.context.deltaFallbackReason, "NO_BASELINE");
+    const hints = first.context.layers.autoMemeHints;
+    assert.equal(hints?.length, 2);
+    assert.equal(new Set(hints.map(h => h.angle)).size, 2);
+    const chosen = hints.find(h => h.angle === "姓名反差");
+    assert.match(chosen?.idea ?? "", /林辰.*父亲|父亲.*林辰/);
+    assert.match(chosen.idea, /家长会|签到|签字|登记/);
+    assert.doesNotMatch(JSON.stringify(hints), /https?:|\.md|小禾|禾远|references/);
+    assert.equal(first.context.budget.totalChars, JSON.stringify(first.context.layers).length);
+    assert.equal(first.context.budget.sections.autoMemeHintsChars, JSON.stringify(hints).length);
+    const pending = path.join(dir, "workspace/meme-radar/auto-1.json");
+    const decision = await readFile(pending, "utf8");
+    const again = next();
+    assert.equal(again.context.staticLayersOmitted, true);
+    assert.deepEqual(again.context.layers.autoMemeHints, hints);
+    auto("pause");
+    assert.equal(next().action, "paused");
+    auto("resume");
+    const resumed = next();
+    assert.equal(resumed.context.deltaFallbackReason, "NO_BASELINE");
+    assert.deepEqual(resumed.context.layers.autoMemeHints, hints);
+    assert.equal(await readFile(pending, "utf8"), decision);
+    assert.deepEqual(local("history").items, []);
+
+    const draft = path.join(tmp, "draft.md");
+    const critic = path.join(tmp, "critic.json");
+    const proof = path.join(tmp, "used.json");
+    const submit = (title, error, ...extra) => invoke(CLI, ["auto-volume", "submit", dir,
+      "--draft", draft, "--critic", critic, "--short-title", title, ...extra], error);
+    const quote = "林辰把父亲的外号写满了一行，轮到签名，父亲只占了两格。";
+    await writeFile(critic, credentialCritic(quote.slice(0, 12), 58, "hook"));
+    await writeFile(draft, cleanChapterText("他嘴角勾起一抹冷笑，把账本摔在桌上。", "坏仓"));
+    submit("家长签字", "CHAPTER_STYLE_REJECTED");
+    const repair = next();
+    assert.equal(repair.action, "repair");
+    assert.equal(repair.context.layers.autoMemeHints, undefined);
+    assert.equal(repair.context.layers.memeHint, undefined);
+    assert.equal(await readFile(pending, "utf8"), decision);
+    await writeFile(draft, cleanChapterText(quote, "一仓"));
+    await writeFile(proof, JSON.stringify([{ id: chosen.id, quote: "未曾出现的句子" }]));
+    submit("家长签字", "MEME_PROOF", "--meme-used", proof);
+    assert.deepEqual(local("history").items, []);
+    await assert.rejects(readFile(path.join(dir, "chapters/chapter-001.md")), { code: "ENOENT" });
+    assert.equal(next().attempt, 1);
+    await writeFile(proof, JSON.stringify([{ id: chosen.id, quote }]));
+    const committed = submit("家长签字", undefined, "--meme-used", proof);
+    assert.equal(committed.repairs, 1);
+    const uploaded = await readFile(path.join(dir, committed.upload.path), "utf8");
+    assert.ok(uploaded.includes(quote) && !uploaded.includes(chosen.id));
+    const history = local("history").items;
+    assert.deepEqual(history.map(h => [h.chapter, h.id, h.mode]), [[1, chosen.id, "auto"]]);
+    assert.ok(!JSON.stringify(history).includes(quote));
+    local("settings", "--style", "normal", "--confirm");
+    for (const [chapter, title, lead, tag, tension, fn] of [
+      [2, "港口封锁", "天刚亮，林辰赶去港口，发现稽查已经封了码头。", "二仓", 66, "escalation"],
+      [3, "甲栈破绽", "午后，林辰在甲栈清点货物，发现封条被人换过。", "三仓", 74, "payoff"],
+    ]) {
+      const step = next();
+      assert.equal(step.chapter, chapter);
+      assert.equal(step.context.layers.autoMemeHints, undefined);
+      assert.equal(local("recommend").reason, "cooldown");
+      await writeFile(draft, cleanChapterText(lead, tag));
+      await writeFile(critic, credentialCritic(lead.slice(0, 12), tension, fn));
+      assert.equal(submit(title).chapter, chapter);
+    }
+    const fourth = next();
+    assert.equal(fourth.chapter, 4);
+    assert.equal(fourth.context.layers.autoMemeHints?.length, 1);
+    assert.notEqual(fourth.context.layers.autoMemeHints[0].id, chosen.id);
+    assert.notEqual(fourth.context.layers.autoMemeHints[0].idea, chosen.idea);
+    const adaptation = "林辰让催他签全名的同学先补齐自己的姓。";
+    const pick = id => ["pick", dir, "--chapter", "4", "--id", id, "--adapt", adaptation, "--confirm"];
+    invoke(radar, pick(chosen.id), "MEME_ALREADY_USED");
+    invoke(radar, pick(fourth.context.layers.autoMemeHints[0].id));
+    const author = next();
+    assert.equal(author.context.layers.memeHint, adaptation);
+    assert.equal(author.context.layers.autoMemeHints, undefined);
+    await writeFile(draft, cleanChapterText("他嘴角勾起一抹冷笑，扯掉了仓门的封条。", "坏账"));
+    const lead = "林辰把刚核准的货单交给老周，收回了压在柜底的钥匙。";
+    await writeFile(critic, credentialCritic(lead.slice(0, 12), 82, "hook"));
+    submit("旧仓归还", "CHAPTER_STYLE_REJECTED");
+    const rework = next();
+    assert.equal(rework.action, "repair");
+    assert.equal(rework.context.layers.memeHint, undefined);
+    assert.equal(rework.context.layers.autoMemeHints, undefined);
+    // A selected idea that was cut from the final draft must not become a use.
+    await writeFile(draft, cleanChapterText(lead, "四仓"));
+    assert.equal(submit("旧仓归还").chapter, 4);
+    assert.equal(next().action, "review");
+    const report = path.join(tmp, "review.json");
+    await writeFile(report, JSON.stringify({ findings: [] }));
+    assert.equal(auto("review", "--scope", "volume", "--from", "1", "--to", "4", "--report", report).passed, true);
+    const closed = auto("close");
+    assert.equal(closed.status, "awaiting_author");
+    assert.equal(closed.summary.chapterCount, 4);
+    assert.equal(closed.audit.passed, true);
+    assert.deepEqual(local("history").items, history);
+    await assert.rejects(readFile(attempts), { code: "ENOENT" });
+  });
+});
+
 test("36. auto-volume runs a mini volume end-to-end: gate repairs, review evidence, close without advancing", async () => {
   await withTempDir(async (tmp) => {
     const novelDir = path.join(tmp, "auto-vol");
@@ -2070,8 +2234,18 @@ test("36. auto-volume runs a mini volume end-to-end: gate repairs, review eviden
 
     // Good draft commits, uploads fanqie txt, updates table.
     await writeFile(draft1, cleanChapterText(chapters[0].lead, chapters[0].tag), "utf8");
-    const submit1 = runCli(["auto-volume", "submit", novelDir, "--draft", draft1, "--critic", critic1, "--short-title", chapters[0].title]);
+    const memeBin=path.resolve(__dirname,"../scripts/meme_cli.mjs");
+    const local=(...args)=>JSON.parse(execFileSync(process.execPath,[memeBin,...args],{encoding:"utf8"}));
+    const source=path.join(tmp,"meme-local.json");
+    await writeFile(source,JSON.stringify({observedAt:new Date().toISOString(),items:[{platform:"douyin",title:"账房的误会闹大了",url:"https://www.douyin.com/video/1"}]}));
+    const selected=local("scan",novelDir,"--from-file",source).cards[0];
+    local("pick",novelDir,"--chapter","1","--id",selected.id,"--adapt","账房误将第二本暗账当成了原本","--confirm");
+    const proof=path.join(tmp,"used.json");
+    await writeFile(proof,JSON.stringify([{id:selected.id,quote:chapters[0].lead}]));
+    assert.deepEqual(local("history",novelDir).items,[]);
+    const submit1 = runCli(["auto-volume", "submit", novelDir, "--draft", draft1, "--critic", critic1, "--short-title", chapters[0].title,"--meme-used",proof]);
     assert.equal(submit1.status, 0, JSON.stringify(submit1.json));
+    assert.equal(local("history",novelDir).items[0].id,selected.id);
     assert.equal(submit1.json.chapter, 1);
     assert.equal(submit1.json.titleChars, 4);
     assert.equal(submit1.json.repairs, 1);
@@ -2953,6 +3127,22 @@ test("delta context omits static layers only with a matching baseline and next r
     assert.equal(statusWithBaseline.status, 0);
     assert.equal(statusWithBaseline.json.run.lastContextStaticDigest, noBaseline.json.context.staticDigest);
     assert.equal(statusWithBaseline.json.run.contextBaseline.hasBaseline, true);
+
+    // Author selection is dynamic. A matching baseline must neither hide it nor retain it after withdrawal.
+    const memeCli = path.resolve(__dirname, "../scripts/meme_cli.mjs");
+    const invokeMeme = (...args) => JSON.parse(execFileSync(process.execPath, [memeCli, ...args], { encoding: "utf8" }));
+    const input = path.join(tmp, "meme-input.json");
+    await writeFile(input, JSON.stringify({ items: [{ title: "闹了乌龙", platform: "douyin", url: "https://www.douyin.com/video/1", observedAt: new Date().toISOString() }] }));
+    const { cards } = invokeMeme("scan", novelDir, "--from-file", input);
+    const hint = "让管事把口信听岔，误将账本送回原处";
+    const choice = [novelDir, "--chapter", "1", "--id", cards[0].id, "--confirm"];
+    invokeMeme("pick", ...choice, "--adapt", hint);
+    const nextWriter = () => runCli(["auto-volume", "next", novelDir, "--with-context", "--delta"]).json.context;
+    const withHint = nextWriter();
+    assert.equal(withHint.staticLayersOmitted, true);
+    assert.equal(withHint.layers.memeHint, hint);
+    invokeMeme("clear", ...choice);
+    assert.equal(nextWriter().layers.memeHint, undefined);
 
     // 2. --full takes precedence over --delta
     const fullWins = runCli(["assemble-context", novelDir, "--delta", "--full", "--delta-baseline", noBaseline.json.context.staticDigest]);

@@ -102,6 +102,15 @@ class FetchNewsTests(unittest.TestCase):
         self.assertEqual(errors, ["TimeoutError"])
         self.assertEqual([r["url"] for r in rows], ["https://news.ycombinator.com/item?id=5"])
 
+    def test_domestic_queries_require_a_title_match_and_preserve_missing_counts(self):
+        hits = [{"objectID":"1", "title":"GLM-5.4 Weights Released"},
+                {"objectID":"2", "title":"Unrelated story"}]
+        with patch.object(fetch_news, "public_json", return_value={"hits":hits}):
+            rows = fetch_news.fetch_hn_fallback(168, domestic=True)
+        self.assertEqual([r["hn_id"] for r in rows], ["1"])
+        self.assertIsNone(rows[0]["points"])
+        self.assertIsNone(rows[0]["comments"])
+
 
 class NewsPoolTests(unittest.TestCase):
     def setUp(self):
@@ -156,6 +165,8 @@ class NewsPoolTests(unittest.TestCase):
         self.assertEqual(result["count"], 2)
         self.assertEqual(result["filtered"], {"duplicate": 2, "history": 1, "invalid": 1, "undated": 1, "outside_window": 1})
         self.assertEqual(result["skipped_recent_history"], 1)
+        other = next(r for r in result["articles"] if r["url"] == "https://a.org")
+        self.assertEqual(other["mentions"][0]["url"], "https://b.org")
 
     def test_full_numbered_list_and_markdown_escaping(self):
         rows = [{**self.example, "title": f"AI {i} | [demo]\nnext", "url": f"https://example.org/{i}"}
@@ -236,6 +247,19 @@ class NewsPoolTests(unittest.TestCase):
         old = manifest.sha256_json({k: inputs.get(k) for k in manifest.CORE_INPUT_KEYS})
         self.assertEqual(old, manifest.core_inputs_hash({"inputs": inputs}))
         self.assertNotEqual(old, manifest.core_inputs_hash({"inputs": dict(inputs, public_only=True)}))
+
+    def test_legacy_intake_keeps_article_contract_without_event_or_heat_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, run = manifest.create_run("weekly", output_root=Path(tmp), public_only=True)
+            stage = manifest.next_stage(run)
+            stage["outputs"] = ["raw_pulse.json", "news_candidates.md"]
+            for filename in stage["outputs"]:
+                (folder / filename).write_text("fixture", encoding="utf8")
+            with patch.object(commands, "_run_logged", return_value=folder/"intake.log"), \
+                    patch("runtime.news_board.intake", side_effect=AssertionError):
+                paths, _ = commands.run_command_stage(run, folder, stage)
+            self.assertEqual([p.name for p in paths], stage["outputs"])
+            self.assertFalse((folder/"news_events.json").exists())
 
 
 if __name__ == "__main__":

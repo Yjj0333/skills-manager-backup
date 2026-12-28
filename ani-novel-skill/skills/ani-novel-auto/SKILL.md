@@ -10,9 +10,13 @@ description: >-
 
 先读 `workflow-next` 与目标书状态。只在作者明确授权的范围内连续执行，不把“写下一章”扩大为自动授权。CLI 为 `node <skill_dir>/scripts/novel_cli.mjs`。全程简体中文，无文件工具时明确说明不能自动落盘，禁止假报进度。
 
+开篇与整卷每章都按 04 检查对白归属。回忆后接回当下，转述分清原话主人，换人或续说时让读者跟得上。独立审稿按初读顺序核对谁对谁说，保留自然短对答和刻意匿名。确有歧义才报 `dialogue_attribution`，判 `repair`，引原文、局部修复后复验。修稿、精简、扩写和润色保留必要的说话人提示。若 `lastRepairInstructions` 为空，仍须核对 `lastIssues` 中的审稿意见。
+
 ## 授权开篇 autonomous_opening
 
-- 新书独占 `<Vault>/<书名>/`，`init <目录> --mode autonomous_opening --title <书名>`。只在内部比较三个原创方向，择优建齐设定、总纲、每名主要人物独立卡、台账及长篇全书曲线，规划前三章的章节卡与分卷曲线。规则卡未经选择保持关闭。同步哈希、校准依据并 `validate`。
+仅新书初始化时联网备库。整卷和授权开篇都不临时联网。整卷 `write` 优先用作者预选的 `layers.memeHint`，否则自主从 `layers.autoMemeHints` 按分数和人物语境选最适合的用法，宁缺毋滥，不停下问作者。普通最多 1 处，用后空两章，轻喜剧最多 2 处，沙雕最多 3 处，严肃段落跳过。只在确实用过且通过独立验收后按 04 在 submit 附 `--meme-used <证据.json>`。修稿只保留已有有效笑点，不能重新加梗。
+
+- 新书独占 `<Vault>/<书名>/`，`init <目录> --mode autonomous_opening --prepare-memes --title <书名>`。只在内部比较三个原创方向，择优建齐设定、总纲、每名主要人物独立卡、台账及长篇全书曲线，规划前三章的章节卡与分卷曲线。规则卡未经选择保持关闭。同步哈希、校准依据并 `validate`。
 - 按权威 `nextChapter` 串行生产第 1–3 章，不重复建档、覆盖已提交正文或伪造作者确认。按 [04](./references/04-chapter-production-and-critique.md) 组装上下文、列 3–5 节拍、写作、风格与防复演预检、独立 Critic、`commit-chapter`、同步上传版并自检。未通过最多重写两次。
 - 第 3 章提交后立即停止并核对已切回 `milestone`，绝不自动写第 4 章。中断时从磁盘补齐缺项，授权范围不变。缺后续计划优先交 `ani-novel-plan`，黄金三章诊断由 `ani-novel-draft` 执行。
 

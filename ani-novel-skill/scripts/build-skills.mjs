@@ -29,14 +29,18 @@ export function countSkillMdChars(text) {
   return Array.from(text).length;
 }
 
+const memeLibs = ["meme-sources.mjs","meme-radar.mjs","meme-library.mjs","meme-writing.mjs"];
 const NOVEL_LIBS = [
+  ...memeLibs,
   "common.mjs", "simple-yaml.mjs", "tension.mjs", "platform-rules.mjs",
   "custom-style-rules.mjs", "prose-style.mjs", "novel-store.mjs", "laobai-export.mjs", "entity-names.mjs",
   "upload-audit.mjs", "fanqie-publish.mjs", "auto-volume.mjs", "draft-cleaning.mjs",
   "draft-snapshots.mjs", "prompt-contracts.mjs", "rule-cards.mjs", "verifier.mjs",
-  "deconstruction.mjs", "market-radar.mjs", "workflow-next.mjs",
+  "deconstruction.mjs", "market-radar.mjs", "workflow-next.mjs", "meme-selection.mjs",
 ];
+const storeLibs = ["common.mjs", "simple-yaml.mjs", "tension.mjs", "platform-rules.mjs", "custom-style-rules.mjs", "prose-style.mjs", "rule-cards.mjs", "novel-store.mjs", "meme-selection.mjs"];
 const novelCli = { scripts: ["novel_cli.mjs"], libs: NOVEL_LIBS, referenceCliRewrite: null };
+const writingCli = { ...novelCli, scripts: ["novel_cli.mjs","meme_cli.mjs"] };
 const production = "04-chapter-production-and-critique.md";
 const contracts = "07-file-contracts-and-schemas.md";
 const prompts = "12-prompt-contracts.md";
@@ -51,18 +55,23 @@ export const SKILL_MANIFESTS = [
     references: ["09-market-radar.md"], referenceCliRewrite: "market_cli.mjs",
   },
   {
+    name: "ani-meme-radar", maxSkillMdChars: 2800,
+    scripts: ["meme_cli.mjs"], libs: [...storeLibs, ...memeLibs],
+    references: ["15-meme-radar.md"], referenceCliRewrite: null,
+  },
+  {
     name: "ani-novel-deconstruct", maxSkillMdChars: 2900,
     scripts: ["deconstruct_cli.mjs"],
-    libs: ["common.mjs", "simple-yaml.mjs", "tension.mjs", "platform-rules.mjs", "custom-style-rules.mjs", "prose-style.mjs", "rule-cards.mjs", "novel-store.mjs", "deconstruction.mjs"],
+    libs: [...storeLibs, "deconstruction.mjs"],
     references: ["06-deconstruction-and-adaptation.md"], referenceCliRewrite: "deconstruct_cli.mjs",
   },
   {
-    name: "ani-novel-plan", maxSkillMdChars: 2800, ...novelCli,
+    name: "ani-novel-plan", maxSkillMdChars: 2800, ...writingCli,
     references: ["01-discovery-and-market.md", "02-blueprint-ledger-characters.md",
       "03-volume-and-tension.md", contracts, "08-obsidian-vault.md", "13-rule-card-presets.md"],
   },
-  { name: "ani-novel-draft", maxSkillMdChars: 2800, ...novelCli, references: [production, prompts] },
-  { name: "ani-novel-auto", maxSkillMdChars: 2800, ...novelCli, references: ["11-auto-volume.md", production, prompts] },
+  { name: "ani-novel-draft", maxSkillMdChars: 2800, ...writingCli, references: [production, prompts] },
+  { name: "ani-novel-auto", maxSkillMdChars: 2800, ...writingCli, references: ["11-auto-volume.md", production, prompts] },
   {
     name: "ani-novel-publish", maxSkillMdChars: 2800, ...novelCli,
     references: ["05-project-review-and-export.md", "10-fanqie-signing-and-publishing.md",

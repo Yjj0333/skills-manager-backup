@@ -31,6 +31,8 @@ description: >-
 
 ## 阶段交接
 
+分析喜剧铺垫、误导、反转与回扣。搜梗交 `ani-meme-radar`，迁移只取机制。
+
 - **切分完** → `ani-novel-deconstruct`｜按 `quick/standard/complete` 预设继续分批拆解与计分｜可直接复制：“按 standard 预设继续拆解并跑 radar-score”
 - **某批拆解完但证据核验有幻觉/缺失** → `ani-novel-deconstruct`｜回读原文重做本批摘录或剔除无证据条目，不进入迁移提案｜可直接复制：“修正本批无证据摘录后重新核验”
 - **70 维雷达/角色深研完成** → `ani-novel-deconstruct`｜把可迁移机制做成无原文证据的 `adapt-proposal`，指向目标书｜可直接复制：“把节奏和爽点机制做成迁移提案放到《书名》”

@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
+import { autoHints } from "./meme-writing.mjs";
 import {
   CliError,
   atomicWrite,
@@ -810,10 +811,24 @@ export async function autoNext(novelDir, opts = {}) {
     const ctx = await assembleChapterContext(novelDir, {
       chapter: next.chapter,
       role: "writer",
+      includeMemeHint: next.action === "write",
       full: opts.full === true,
       delta: opts.delta === true,
       deltaBaselineDigest: run.lastContextStaticDigest,
     });
+    if (next.action === "write" && !ctx.layers.memeHint) {
+      try {
+        // The first decision must see the full tone even when next returns a delta.
+        const sourceCtx=ctx.staticLayersOmitted ? await assembleChapterContext(novelDir,{chapter:next.chapter,role:"writer"}) : ctx;
+        const hints = await autoHints({dir:novelDir,layout,state},sourceCtx);
+        if (hints.length) {
+          ctx.layers.autoMemeHints = hints;
+          ctx.budget.sections.autoMemeHintsChars = JSON.stringify(hints).length;
+          ctx.totalChars = ctx.budget.totalChars = JSON.stringify(ctx.layers).length;
+          ctx.budget.overBudget = ctx.totalChars > ctx.budget.maxChars;
+        }
+      } catch (err) { ctx.budget.dropped.push({section:"autoMemeHints",reason:err.code??"LIBRARY_UNAVAILABLE"}); }
+    }
     run.lastContextStaticDigest = ctx.staticDigest;
     await writeRun(novelDir, run);
     return { ...next, context: ctx };
@@ -1256,6 +1271,7 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
       chapter,
       text: path.resolve(String(opts.draft)),
       critic: criticForCommit,
+      "meme-used": opts["meme-used"],
       title: opts["short-title"],
       final: finalChapter ? true : undefined,
       "dialogue-mode": dialogueOverride,
@@ -1263,6 +1279,8 @@ export async function autoSubmit(novelDir, opts = {}, deps = {}) {
     });
   } catch (err) {
     if (!(err instanceof CliError)) throw err;
+    // An invalid optional evidence file can be corrected without rewriting the chapter.
+    if (err.code === "MEME_PROOF") throw err;
     if (REPAIRABLE_COMMIT_CODES.has(err.code)) {
       let rejectedSnapshot = null;
       try {

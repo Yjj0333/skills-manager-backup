@@ -12,6 +12,9 @@ python "<bot-root>\scripts\preflight_env.py" --for "mode=weekly,publish=douyin,y
 python "<bot-root>\scripts\video_bot.py" lock-upstreams
 
 # 抓取 / 原文提纯
+# 仅更新已有事件快照的看板和清单，同时列出未写导读的推荐与国产编号
+python "<bot-root>\scripts\video_bot.py" board --run "<run>"
+# 下方抓取命令只用于单独调试文章池，请使用空的临时目录，不覆盖已有运行
 python "<bot-root>\scripts\fetch_news.py" --mode weekly --hours 168 --public-only --history "<bot-root>\..\output\state\history.json" --out "<run>\raw_pulse.json" --candidates-out "<run>\news_candidates.md"
 # 上面仅使用公开源。允许调用原有 Pulse 时用 --with-fallbacks 替换 --public-only。
 python "<bot-root>\scripts\fetch_news.py" --extract-url "<URL>" --extract-out "<run>\extracted_1.md"

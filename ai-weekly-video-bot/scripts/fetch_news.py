@@ -33,7 +33,7 @@ _SKILL_ROOT = Path(__file__).resolve().parent.parent
 if str(_SKILL_ROOT) not in sys.path:
     sys.path.insert(0, str(_SKILL_ROOT))
 from runtime.news_pool import (  # noqa: E402
-    AI_TERMS, build_pool, candidate_markdown, error_name, fetch_feeds, public_bytes,
+    AI_TERMS, build_pool, candidate_markdown, error_name, fetch_feeds, normalize_url, public_bytes,
 )
 from runtime.paths import atomic_write_json, atomic_write_text  # noqa: E402
 from runtime.upstreams import find_skill_dir  # noqa: E402
@@ -53,20 +53,6 @@ def configure_stdio() -> None:
                 stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
-
-
-def normalize_url(url: str) -> str:
-    if not url:
-        return ""
-    u = url.strip()
-    parsed = urllib.parse.urlsplit(u)
-    scheme = parsed.scheme.lower() or "https"
-    netloc = parsed.netloc.lower().removeprefix("www.")
-    path = parsed.path.rstrip("/")
-    qs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=False)
-    clean_qs = [(k, v) for k, v in qs if not k.lower().startswith(("utm_", "ref", "fbclid", "gclid"))]
-    query = urllib.parse.urlencode(clean_qs)
-    return urllib.parse.urlunsplit((scheme, netloc, path, query, ""))
 
 
 def find_ai_news_script() -> Path | None:
@@ -186,6 +172,8 @@ def fetch_hn_fallback(hours: int, per_query: int = 12, *, domestic: bool = False
             link = h.get("url") or f"https://news.ycombinator.com/item?id={h.get('objectID')}"
             if query in queries[:4] and not AI_TERMS.search(re.sub(r"\bnon[- ]ai\b", "", title, flags=re.I)):
                 continue
+            if query in queries[4:] and not re.search(r"(?<![a-z])" + re.escape(query) + r"(?![a-z])", title, re.I):
+                continue
             norm = normalize_url(link)
             if not norm:
                 continue
@@ -203,8 +191,8 @@ def fetch_hn_fallback(hours: int, per_query: int = 12, *, domestic: bool = False
                 "importance_score": score,
                 "provider": "hn-fallback",
                 "hn_id": h.get("objectID"),
-                "points": pts,
-                "comments": cmts,
+                "points": pts if h.get("points") is not None else None,
+                "comments": cmts if h.get("num_comments") is not None else None,
                 "matched_query": query,
             }
             previous = by_url.get(norm)
@@ -261,11 +249,11 @@ def fetch_github_fallback(hours: int, per_page: int = 12, *, errors: list[str] |
                 "published_at": r.get("created_at") if is_new else r.get("pushed_at"),
                 "importance_score": min(92, 58 + stars // 250),
                 "provider": "github-fallback",
-                "stars": stars,
+                "stars": stars if r.get("stargazers_count") is not None else None,
                 "matched_query": raw_query,
             }
             previous = by_url.get(norm)
-            if not previous or (previous["kind"] == row["kind"] and row["stars"] > previous["stars"]):
+            if not previous or (previous["kind"] == row["kind"] and stars > (previous["stars"] or 0)):
                 by_url[norm] = row
     return list(by_url.values())
 
@@ -287,7 +275,7 @@ def fetch_hf_papers_fallback(limit: int = 12) -> list[dict]:
                 "url": f"https://huggingface.co/papers/{pid}" if pid else "",
                 "source": "HuggingFace Papers",
                 "kind": "paper",
-                "upvotes": upvotes,
+                "upvotes": upvotes if paper.get("upvotes") is not None else None,
                 "category": "news",
                 "summary": f"[{upvotes} upvotes] {(paper.get('summary') or '')[:220]}",
                 "long_summary": paper.get("summary", ""),

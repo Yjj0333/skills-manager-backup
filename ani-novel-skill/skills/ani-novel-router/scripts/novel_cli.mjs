@@ -3,6 +3,10 @@
 // Requires Node.js 20+ (no external packages).
 
 import { randomUUID } from "node:crypto";
+import { recordUsage } from "./lib/meme-writing.mjs";
+import { prepareLibrary } from "./lib/meme-library.mjs";
+import { scanMemes } from "./lib/meme-radar.mjs";
+import { PLATFORMS as MEME_PLATFORMS } from "./lib/meme-sources.mjs";
 import { mkdir, readFile, readdir } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import path from "node:path";
@@ -281,7 +285,18 @@ async function cmdInit(positional, flags) {
     updatedAt: now,
   };
   await saveState(novelDir, state, layout);
-  return { ok: true, novelDir, layout: layoutName, scope, ...(genre ? { genre } : {}), state };
+  const result = { ok: true, novelDir, layout: layoutName, scope, ...(genre ? { genre } : {}), state };
+  if (flags["prepare-memes"] === true) {
+    try {
+      result.memeLibrary = await prepareLibrary({dir:novelDir,layout,state},{
+        offline:flags.offline===true,
+        scan:()=>scanMemes(null,{days:2,timeout:9000,source:"auto",platforms:Object.keys(MEME_PLATFORMS),searxng:process.env.SEARXNG_URL,limit:50}),
+      });
+    } catch (err) {
+      result.memeLibrary = {ready:false,code:err.code??"LIBRARY_UNAVAILABLE",message:"已建书，梗库暂不可用。用 meme_cli.mjs prepare 补备，无须重复建书。"};
+    }
+  }
+  return result;
 }
 
 async function cmdSetGenre(positional, flags) {
@@ -1025,6 +1040,7 @@ async function cmdCommitChapter(positional, flags) {
       state.chapterDialogueModes ??= {};
       state.chapterDialogueModes[chapter] = dialogueMode;
     }
+    await recordUsage({dir:novelDir,layout,state},chapter,cleanProse,flags["meme-used"],tx);
     state.nextChapter = chapter + 1;
     if (state.approvalMode === "autonomous_opening" && chapter >= 3) {
       state.approvalMode = "milestone";

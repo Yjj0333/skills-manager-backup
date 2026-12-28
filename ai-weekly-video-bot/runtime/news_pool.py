@@ -6,6 +6,7 @@ import gzip
 import html
 import io
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -34,7 +35,7 @@ FEEDS = (
     ("爱范儿", "https://www.ifanr.com/feed", "zh_media", True),
     ("开源中国", "https://www.oschina.net/news/rss", "zh_media", True),
     ("TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/", "media", False),
-    ("MIT Technology Review", "https://www.technologyreview.com/topic/artificial-intelligence/feed/", "media", False),
+    ("MIT Technology Review", "https://www.technologyreview.com/topic/artificial-intelligence/feed/", "media", True),
     ("The Verge AI", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", "media", False),
 )
 AI_TERMS = re.compile(
@@ -42,7 +43,8 @@ AI_TERMS = re.compile(
     r"deepseek|qwen|llama|copilot|agentic|ai agents?|codex|machine learning|neural|"
     r"inference|transformer|diffusion|hugging\s*face|generative|artificial intelligence)(?![a-z])"
     r"|人工智能|大模型|多模态|智能体|机器学习|神经网络|具身智能|文生(?:图|视频)|"
-    r"通义千问|豆包|智谱|可灵|大语言模型|深度求索|模型推理|生成式",
+    r"通义千问|千问|豆包|智谱|可灵|大语言模型|深度求索|模型推理|生成式|混元|蚂蚁百灵|"
+    r"(?<![a-z])(?:kimi|glm|minimax|hunyuan|seedance|kling|doubao)(?![a-z])",
     re.I,
 )
 LABELS = {
@@ -55,7 +57,7 @@ LABELS = {
 def public_bytes(url: str) -> bytes:
     """Use public endpoints without account credentials, cookies or implicit proxy settings."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    req = urllib.request.Request(url, headers={"User-Agent": "ai-weekly-video-bot/4.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "ai-weekly-video-bot/5.0"})
     with opener.open(req, timeout=12) as response:
         data = response.read(4_000_001)
     if len(data) > 4_000_000:
@@ -92,6 +94,47 @@ def plain_text(value: str) -> str:
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", value or "")).split())
 
 
+def normalize_url(url: str) -> str:
+    """Drop tracking parameters, preserving article selectors and case-sensitive paths."""
+    if not url:
+        return ""
+    parts = urllib.parse.urlsplit(url.strip())
+    host = parts.netloc.lower().removeprefix("www.")
+    pairs = urllib.parse.parse_qsl(parts.query)
+    query = urllib.parse.urlencode([(k, v) for k, v in pairs
+                                    if not k.lower().startswith(("utm_", "ref", "fbclid", "gclid"))])
+    fragment = ""
+    if host == "api-docs.deepseek.com":
+        anchor = urllib.parse.unquote(parts.fragment)
+        if re.fullmatch(r"(?:date|时间)-\d{4}-\d{2}-\d{2}", anchor):
+            fragment = anchor
+    return urllib.parse.urlunsplit((parts.scheme.lower() or "https", host, parts.path.rstrip("/"), query, fragment))
+
+
+UPDATE_SECTION = re.compile(
+    r"""<h2\b[^>]*\bid=["']((?:date|时间)-(\d{4}-\d{2}-\d{2}))["'][^>]*>(.*?)(?=<h2\b|</article>|$)""",
+    re.I | re.S,
+)
+
+
+def parse_updates(data, name, url, start, end):
+    sections = UPDATE_SECTION.findall(data.decode("utf8"))
+    if not sections:
+        raise ValueError("Unexpected update page")
+    rows = []
+    for anchor, date, section in sections:
+        stamp = timestamp(date)
+        if not stamp or not start <= stamp <= end:
+            continue
+        heading = re.search(r"<h3\b[^>]*>(.*?)(?:<a\b|</h3>)", section, re.I | re.S)
+        if heading and plain_text(heading[1]):
+            rows.append({"title": "DeepSeek · " + plain_text(heading[1]), "source": name,
+                         "url": url + "#" + urllib.parse.quote(anchor), "category": "news", "kind": "official",
+                         "summary": plain_text(section)[:260], "long_summary": "", "release": True,
+                         "published_at": stamp.isoformat(), "importance_score": 91, "provider": "official:DeepSeek"})
+    return rows
+
+
 def parse_feed(data: bytes, name: str, base: str, kind: str, mixed: bool,
                start: dt.datetime, end: dt.datetime) -> list[dict]:
     if b"<!DOCTYPE" in data.upper():
@@ -124,32 +167,30 @@ def parse_feed(data: bytes, name: str, base: str, kind: str, mixed: bool,
 
 
 def fetch_feeds(start: dt.datetime, end: dt.datetime, status: dict[str, str]) -> list[dict]:
-    def read(feed):
+    def read_once(feed):
         name, url, kind, mixed = feed
-        try:
-            data = public_bytes(url)
-            if name == "DeepSeek 更新":
-                rows = []
-                for date, section in re.findall(r'<h2 [^>]*id="date-([\d-]{10})"[^>]*>(.*?)(?=<h2 |</article>|$)',data.decode(),re.S):
-                    stamp = timestamp(date)
-                    if not stamp or not start <= stamp <= end:
-                        continue
-                    heading = re.search(r"<h3[^>]*>([^<]+)",section)
-                    if heading:
-                        rows.append({"title":"DeepSeek · "+plain_text(heading[1]),"source":name,
-                                     "url":url+"#date-"+date, "category":"news","kind":"official",
-                                     "summary":plain_text(section)[:260],"long_summary":"","release":True,
-                                     "published_at":stamp.isoformat(),"importance_score":91,"provider":"official:DeepSeek"})
-                if not rows and b'id="date-' not in data:
-                    raise ValueError("Unexpected update page")
-            else:
-                rows = parse_feed(data, name.split("·")[0], url, kind, mixed, start, end)
-                if url.endswith("/releases.atom"):
-                    for row in rows:
-                        row.update(title=name+" "+row["title"],release=True,importance_score=76)
-            return rows, f"ok (count={len(rows)})"
-        except Exception as exc:
-            return [], f"error ({error_name(exc)})"
+        data = public_bytes(url)
+        if name == "DeepSeek 更新":
+            return parse_updates(data, name, url, start, end)
+        rows = parse_feed(data, name.split("·")[0], url, kind, mixed, start, end)
+        if url.endswith("/releases.atom"):
+            for row in rows:
+                row.update(title=name+" "+row["title"], release=True, importance_score=76)
+        return rows
+
+    def read(feed):
+        for attempt in range(2):
+            try:
+                rows = read_once(feed)
+                retry = ", retried" if attempt else ""
+                return rows, f"ok (count={len(rows)}{retry})"
+            except Exception as exc:
+                transient = isinstance(exc, (TimeoutError, ConnectionError, urllib.error.URLError))
+                if isinstance(exc, urllib.error.HTTPError):
+                    transient = exc.code in (502, 503, 504)
+                if attempt or not transient:
+                    return [], f"error ({error_name(exc)})"
+                time.sleep(0.35)
 
     items = []
     with ThreadPoolExecutor(max_workers=5) as pool:
@@ -210,7 +251,7 @@ def build_pool(items: list[dict], recent: set[str], start: dt.datetime, end: dt.
                normalize_url) -> dict:
     """Prefer direct feeds to secondary mentions of the same link. Never relax the window."""
     seen = {}
-    titles = set()
+    titles = {}
     filtered = Counter()
     candidates = []
     for row in items:
@@ -225,8 +266,6 @@ def build_pool(items: list[dict], recent: set[str], start: dt.datetime, end: dt.
                     or re.search(r'[\s<>\\]', link) or not title):
                 raise ValueError
             key = normalize_url(link)
-            if url.hostname == "api-docs.deepseek.com" and url.fragment.startswith("date-"):
-                key += "#" + url.fragment
         except ValueError:
             filtered["invalid"] += 1
             continue
@@ -239,19 +278,22 @@ def build_pool(items: list[dict], recent: set[str], start: dt.datetime, end: dt.
             continue
         title_key = " ".join(title.casefold().split())
         if key in seen or (len(title_key) >= 18 and title_key in titles):
+            first = seen.get(key) or titles[title_key]
             if key in seen:
-                first = seen[key]
                 for metric in ("stars", "points", "comments", "upvotes", "hn_id"):
                     if metric in row:
                         first[metric] = row[metric]
-                first.setdefault("mentions", []).append({k:row[k] for k in ("title","url","source","kind","summary","hn_id") if k in row})
+            if (link, row.get("source")) != (first["url"], first["source"]):
+                mention = {k:row[k] for k in ("title","url","source","kind","summary","hn_id") if k in row}
+                mention.update(source=str(row.get("source") or row["provider"]), kind=row.get("kind") or row.get("category") or "news")
+                first.setdefault("mentions", []).append(mention)
             filtered["duplicate"] += 1
             continue
-        titles.add(title_key)
         candidates.append({**row, "url": link, "norm_url": key, "title": title,
                            "source": str(row.get("source") or row["provider"]),
                            "category": str(row.get("category") or "news"), "published_at": date.isoformat()})
         seen[key] = candidates[-1]
+        titles[title_key] = candidates[-1]
 
     ranked = diversify_for_selection(candidates, end)
     return {

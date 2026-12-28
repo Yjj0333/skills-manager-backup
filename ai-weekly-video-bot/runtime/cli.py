@@ -365,8 +365,12 @@ def cmd_board(args: argparse.Namespace) -> int:
     try:
         folder = resolve_run_dir(args.run)
         with run_lock(folder):
-            rebuild(folder)
+            missing = rebuild(folder)
         print(folder / "news_board.html")
+        if missing:
+            print(f"推荐与国产事件仍缺 {len(missing)} 条导读，编号为 " + " ".join(missing))
+        else:
+            print("推荐与国产事件导读已齐全。")
         return 0
     except (ValueError, OSError, RuntimeError) as exc:
         print(f"ERROR: {exc}",file=sys.stderr)

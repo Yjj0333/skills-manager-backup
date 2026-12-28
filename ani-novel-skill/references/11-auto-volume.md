@@ -18,7 +18,7 @@
 | `start` | 创建运行记录并进入 `running` | `--volume N --confirm [--review-every 10] [--max-repair 2] [--max-review-fix 2] [--no-auto-fix-review] [--overlap-window 10\|all] [--strict-tension] [--verify-high] [--max-chapters N] [--final-volume] [--volume-name 卷名]`；默认开启 `autoFixReview`（复审有局部问题直接自动修稿重审，不中断询问作者） |
 | `next` | 返回当前应执行动作（状态机核心） | `[--with-context] [--delta] [--full]`；批次首章建立静态哈希基线，后续章可显式加 `--delta` 省略静态层 |
 | `precheck` | 单命令合并预检（提速核心） | `--draft <draft.md> [--chapter N] [--final] [--no-clean]`；一次完成 `clean-draft`（就地清洗）+ `check-style` + `overlapWindow` 防复演，替代 3 轮独立调用 |
-| `submit` | 提交一章（唯一写章入口） | `--draft <md> --critic <json> --short-title "<短标题>" [--verify <verifier.json>] [--final]`；内部调用 `commit-chapter` 全部门禁（含 P1 二审合并），通过后生成番茄上传版 TXT、更新对照表、增量审计、推进游标 |
+| `submit` | 提交一章（唯一写章入口） | `--draft <md> --critic <json> --short-title "<短标题>" [--verify <verifier.json>] [--meme-used <证据.json>] [--final]`。仅在最终正文实际采用笑点时按 [04](./04-chapter-production-and-critique.md) 附证据。内部调用 `commit-chapter` 全部门禁（含 P1 二审合并），通过后生成番茄上传版 TXT、更新对照表、增量审计、推进游标 |
 | `review` | 回写节点复审结论并核验证据 | `--scope batch\|volume --from A --to B --report <report.json> [--no-auto-fix-review]`；仅有局部 `critical/high` 且未超 `maxReviewFix` 时默认返回 **`action: "fix_review"`**（不阻断、不提示作者） |
 | `sync-upload` | 修稿后一键同步上传版/对照表/哈希 | `[--chapters 13,17,18]`（省略时自动从 `lastPendingFix` 推断）；重写对应 `.txt`、更新对照表、`sync-hashes` 并增量校验 |
 | `upload` | 崩溃恢复：内部正文已提交但上传版/记录未完成时补全 | `[--short-title "<短标题>"] [--final]`；短标题可由内部正文标题推断 |

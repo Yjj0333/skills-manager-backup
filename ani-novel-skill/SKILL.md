@@ -1,14 +1,14 @@
 ---
 name: ani-novel-skill
 description: >-
-  ANI 中文长短篇网文兼容整包入口。支持 Obsidian 和 Standard，按需载入市场扫榜、拆书与反抄袭迁移、
+  ANI 中文长短篇网文兼容整包入口。支持 Obsidian 和 Standard，按需载入市场扫榜、搜梗选梗、拆书与反抄袭迁移、
   选题立项、章节创作和验收、全自动前三章、整卷自动写作、跨章审查、TXT 导出及番茄发布。
   Triggers: 写小说, 小说工作流, 扫榜, 立项, 总纲, 拆书, 续写, 去AI味, 章节验收, 自动写文, 项目审查, 番茄上传版, novel workflow.
 ---
 
 # ANI 小说创作与拆书
 
-本入口保留整包用法。模块安装为一个 `ani-novel-router` 加六个专职 Skill。先定位任务，只激活一个目标，按需读对应参考文件。只有整包可用时在本包内遵循同一分工，每次只进入一个阶段。
+本入口保留整包用法。模块安装为一个 `ani-novel-router` 加七个专职 Skill。先定位任务，只激活一个目标，按需读对应参考文件。只有整包可用时在本包内遵循同一分工，每次只进入一个阶段。
 
 ## 定位进度
 
@@ -19,6 +19,7 @@ description: >-
 | 目标 | 只在需要时读对应参考 |
 | --- | --- |
 | `ani-market-radar` | [09 扫榜与选卡](./references/09-market-radar.md)。仅采公开元数据，先汇报榜单，确认范围后只读分析，选卡后交立项 |
+| `ani-meme-radar` | [15 热梗与选用](./references/15-meme-radar.md)。新书 init 加 `--prepare-memes` 一次备库，日后只查本地。手动有合适的才供选择，整卷自动按喜剧程度择优。用 `scripts/meme_cli.mjs` 查本书状态、匹配与历史 |
 | `ani-novel-deconstruct` | [06 拆书与迁移](./references/06-deconstruction-and-adaptation.md)。分批做 70 维分析与证据核验，机制提案须经作者审批 |
 | `ani-novel-plan` | [08 建库](./references/08-obsidian-vault.md)、[01 选题](./references/01-discovery-and-market.md)、[02 双蓝图与台账](./references/02-blueprint-ledger-characters.md)、[03 分卷与张力](./references/03-volume-and-tension.md)、[07 文件合同](./references/07-file-contracts-and-schemas.md)、[13 规则卡](./references/13-rule-card-presets.md)。15 张卡默认关闭，立项后由作者选择 |
 | `ani-novel-draft` | [04 写章与 Critic](./references/04-chapter-production-and-critique.md)、[12 提示词、二审与黄金三章](./references/12-prompt-contracts.md)。先组装上下文，3–5 节拍成文，预检、独立验收、提交，按报告定向修稿 |
@@ -28,7 +29,7 @@ description: >-
 ## 执行底线
 
 - 文件即权威。每本书独占 `<Vault>/<书名>/`，状态放本书 `.ani-novel/`，市场共享区只在库根。保护作者笔记、外部修改与 locked 节点。台账只记已发生事实，机制迁移禁带原文证据。全程简体中文。
-- 长篇确认计划后才 `sync-hashes --confirm-plan`，短篇可跳过分卷。角色生死、核心 CP、结局先请作者决定。普通写作一次一章，明确批次时最多五章逐章提交。换人必换行，对话单独成段，同人简短动作可同段，段长上限 150 字。草稿润色不得替代 `check-style`、`check-overlap` 与独立 Critic。最多重写两次。
+- 长篇确认计划后才 `sync-hashes --confirm-plan`，短篇可跳过分卷。角色生死、核心 CP、结局先请作者决定。普通写作一次一章，明确批次时最多五章逐章提交。换人必换行，对话单独成段，同人简短动作可同段，段长上限 150 字。按 04 逐段核对对白归属，润色保留必要的说话人提示。草稿润色不得替代 `check-style`、`check-overlap` 与独立 Critic。最多重写两次。
 - `autonomous_opening` 中断按 nextChapter 恢复，第三章提交后切回 milestone 并停下。`auto-volume` 仅从已确认卷首开始，主智能体写作并独立验收，仅每十章与卷末 review 派只读子智能体。局部 fix_review 修复后 sync-upload 并重审。结构性阻断、超限或暂停交作者，卷末停在 awaiting_author，禁止自动跨卷。
 - 手动审查阻断先交写章修稿，正文变化后复审同一范围。`audit-upload` 通过不代表已上传，真实发布须先出计划，经作者确认再 apply。项目外去 AI 味由总路由单选适合的工具。
 

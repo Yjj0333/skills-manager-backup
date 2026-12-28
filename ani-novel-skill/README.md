@@ -13,21 +13,34 @@
 - **热门题材雷达与两步式扫榜分析（覆盖番茄全 74 分类子榜 + 起点/晋江）**：说「更新榜单」即默认采集番茄男/女频 37 个细分分类 × 新书/阅读双榜（**74 子榜 ≈ 740 本**，含数值 `在读`、字数、连载状态与公开热词标签，`book-cache.json` 去重缓存二次扫榜秒级完成，全源失败自动保留旧快照）及起点/晋江公开榜单元数据，固定写入当前项目目录（Obsidian 多书库放最外层 `00_市场雷达/`）；提供跨榜汇总/分榜视图、5万+黄金在读与 13–15 字黄金书名快筛、高频卖点热词过滤与排名升幅趋势，确认范围后执行独立只读分析与 `market-quickstart --record-pref` 衔接开书。
 - **零外部依赖 CLI**：纯 Node.js 20+ ESM 模块化脚本（含事务回滚、9 层上下文预算组装、提示词合同、有限二审、规则卡、草稿清洗与快照、偏好记录、跨卷/完结、全书统计与上传版审计），无终端时亦可纯 Markdown 闭环运行。
 
-## 模块化套件（一个路由和六个专职 Skill）
+## 热梗雷达
 
-使用 Node.js 20+ 执行 `node scripts/build-skills.mjs`。根目录是源码，`skills/` 中的七个自包含包可以独立安装。安装整包可保留根入口，入口预算为 3,000 字。只修改模板、公共片段、根脚本及参考文档，再运行构建同步生成物。
+可直接说“找近两天抖音、小红书适合职场互怼的梗，给三个能选的例子，先别写”。`ani-meme-radar` 按场景给出带来源的候选和原创用法。回复“把第 2 个用在这本书第 5 章”或“0，跳过”。开书时 `init --prepare-memes` 一次准备共享三库和本书榜单，普通写章和整卷自动只做本地匹配。已有书用 `node scripts/meme_cli.mjs prepare ./my-book`。手动有好梗再选，整卷自动按风格择优。
+
+```bash
+node scripts/meme_cli.mjs scan --platforms douyin,xiaohongshu --days 2
+node scripts/meme_cli.mjs scan ./my-obsidian-book --scene "职场 反击"
+node scripts/meme_cli.mjs list ./my-obsidian-book
+```
+
+优先使用已配置的开源 SearXNG（`SEARXNG_URL`），未配置时直接读取开源公开榜单。支持离线导入、按章预选与撤回。仅把作者选过的原创用法交给本章 Writer。详见 [15 热梗雷达](./references/15-meme-radar.md)。
+
+## 模块化套件（一个路由和七个专职 Skill）
+
+使用 Node.js 20+ 执行 `node scripts/build-skills.mjs`。根目录是源码，`skills/` 中的八个自包含包可以独立安装。安装整包可保留根入口，入口预算为 3,000 字。只修改模板、公共片段、根脚本及参考文档，再运行构建同步生成物。
 
 | Skill | 职责 | 字数下限–上限 | references | 脚本 |
 | --- | --- | ---: | --- | --- |
 | `ani-novel-router` | 读进度、引导、分派单个目标 | 1,300–2,600 | 无 | novel_cli，仅限 workflow-next |
 | `ani-market-radar` | 扫榜、分析、选卡 | 1,400–2,800 | 09 | market_cli |
+| `ani-meme-radar` | 查社交热梗、选用本章笑点与撤回 | 1,400–2,800 | 15 | meme_cli |
 | `ani-novel-deconstruct` | 70 维拆解与原创机制迁移 | 1,450–2,900 | 06 | deconstruct_cli |
 | `ani-novel-plan` | 建库、立项、蓝图、台账、确认计划与卷推进 | 1,400–2,800 | 01、02、03、07、08、13 | novel_cli |
 | `ani-novel-draft` | 写章、预检、验收、黄金三章与定向修稿 | 1,400–2,800 | 04、12 | novel_cli |
 | `ani-novel-auto` | 授权前三章、整卷状态机与卷末抽检 | 1,400–2,800 | 11、04、12 | novel_cli |
 | `ani-novel-publish` | 跨章审查、签约、导出、真实发布 | 1,400–2,800 | 05、10、14、07 | novel_cli |
 
-每个包独立携带自己的 CLI 依赖。公共交接模板限制在 250 字内，构建时替换 `<!-- INCLUDE:handoff-footer -->` 后计数。去 BOM、统一 LF，按 Unicode 码点统计。低于上限一半会报告 `SKILL_MD_TOO_SHORT`，超过上限直接失败，不截断正文。只更新清单内的文件，七包完成后仅移除显式废弃的旧写作包，保留所有第三方目录。
+每个包独立携带自己的 CLI 依赖。公共交接模板限制在 250 字内，构建时替换 `<!-- INCLUDE:handoff-footer -->` 后计数。去 BOM、统一 LF，按 Unicode 码点统计。低于上限一半会报告 `SKILL_MD_TOO_SHORT`，超过上限直接失败，不截断正文。只更新清单内的文件，八包完成后仅移除显式废弃的旧写作包，保留所有第三方目录。
 
 ### 只读查询下一步
 
@@ -49,8 +62,8 @@ ani-novel-skill/
 ├─ SKILL.md                                     # 兼容整包入口
 ├─ README.md                                    # 使用说明
 ├─ templates/partials/handoff-footer.md          # 统一的末行交接协议
-├─ templates/skills/*/SKILL.md                  # 七个子包模板
-├─ skills/                                      # 七个自包含包和用户自有目录
+├─ templates/skills/*/SKILL.md                  # 八个子包模板
+├─ skills/                                      # 八个自包含包和用户自有目录
 ├─ references/
 │  ├─ 01-discovery-and-market.md                # 立项提问、短/长篇选题、市场感觉卡与全自动前三章
 │  ├─ 02-blueprint-ledger-characters.md         # 世界观、总纲/双蓝图、Obsidian 人物卡与连续性台账
@@ -65,11 +78,13 @@ ani-novel-skill/
 │  ├─ 11-auto-volume.md                         # 整卷全自动状态机、节点复审与卷末报告
 │  ├─ 12-prompt-contracts.md                    # Prompt 合同、上下文预算、诊断修复、草稿清洗与快照、文风母本、抽卡
 │  ├─ 13-rule-card-presets.md                   # 作者写作规则卡（15 张老白同款预设）的启用与注入
-│  └─ 14-fanqie-publisher-bridge.md             # 番茄两阶段发布合同
+│  ├─ 14-fanqie-publisher-bridge.md             # 番茄两阶段发布合同
+│  └─ 15-meme-radar.md                          # 公开搜梗、按章选用与撤回
 ├─ scripts/
 │  ├─ build-skills.mjs                          # 零依赖子 Skill 自包含打包构建脚本
 │  ├─ novel_cli.mjs                             # 全量零依赖 Node.js ESM CLI
 │  ├─ market_cli.mjs                            # 专职市场雷达 CLI（7 个子命令）
+│  ├─ meme_cli.mjs                              # 开书备库、本地推荐与用梗管理
 │  ├─ deconstruct_cli.mjs                       # 专职拆书与迁移 CLI（5 个子命令）
 │  └─ lib/
 │     ├─ common.mjs                             # 共享工具、frontmatter、参数解析与单一 CliError
@@ -80,6 +95,9 @@ ani-novel-skill/
 │     ├─ prose-style.mjs                        # 防复演与增强去 AI 味诊断（含 repairInstructions）
 │     ├─ prompt-contracts.mjs                   # Writer/Critic/Verifier/Repair 提示词合同与上下文预算
 │     ├─ rule-cards.mjs                         # 作者写作规则卡解析、预设与注入
+│     ├─ meme-sources.mjs                       # SearXNG、公开热榜与离线来源
+│     ├─ meme-radar.mjs                         # 识别、去重、排序与缓存
+│     ├─ meme-selection.mjs                     # 单书单章选择、撤回和上下文读取
 │     ├─ verifier.mjs                           # 有限二审合并与覆盖率校验
 │     ├─ draft-cleaning.mjs                     # 模型输出清洗（围栏/推理块/开场白/自检）
 │     ├─ draft-snapshots.mjs                    # 草稿快照读写与最近 10 个留存
@@ -181,6 +199,7 @@ node scripts/novel_cli.mjs adapt-proposal ./my-obsidian-book --input ./proposal.
 node scripts/novel_cli.mjs approve-adaptation ./my-obsidian-book --id <id> --action approve
 node scripts/novel_cli.mjs export-txt ./my-obsidian-book
 
+# 热门题材雷达与两步式扫榜分析（固定写入当前项目市场雷达目录）
 # 导出码字老白·写书台可导入的单书工程备份 JSON（只读原稿）
 node scripts/novel_cli.mjs export-laobai-json ./my-obsidian-book --channel male --mode 连载模式
 

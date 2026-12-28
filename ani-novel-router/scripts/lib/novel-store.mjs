@@ -19,6 +19,7 @@ import { diagnoseTension } from "./tension.mjs";
 import { CHAPTER_LENGTH, DASH_LIMIT } from "./platform-rules.mjs";
 import { analyzeProseStyle } from "./prose-style.mjs";
 import { getEnabledRuleCards } from "./rule-cards.mjs";
+import { readMemeSelection } from "./meme-selection.mjs";
 import { validateCooccurrenceRule as validateRuleShape } from "./custom-style-rules.mjs";
 
 export const LEDGER_KEYS = new Set(["version", "decisions", "characters", "worldRules", "openThreads", "worldFacts", "timeline", "continuity"]);
@@ -143,6 +144,7 @@ export function getLayout(name = "standard") {
       exportsDir: "04_资料与审查/exports",
       reviewsDir: "04_资料与审查/reviews",
       marketRadarDir: ".ani-novel/market-radar",
+      memeRadarDir: ".ani-novel/meme-radar",
       marketReportsDir: "00_市场雷达",
       preferencesRel: ".ani-novel/author-preferences.yaml",
       versionsRootRel: ".ani-novel/versions",
@@ -181,6 +183,7 @@ export function getLayout(name = "standard") {
     exportsDir: "exports",
     reviewsDir: "workspace/reviews",
     marketRadarDir: "workspace/market-radar",
+    memeRadarDir: "workspace/meme-radar",
     marketReportsDir: "workspace/market-radar",
     preferencesRel: "workspace/author-preferences.yaml",
     versionsRootRel: "workspace/versions",
@@ -644,7 +647,7 @@ export async function listNovelDiskFiles(novelDir, layout) {
       if (rel === layout.stateRel) continue;
       if (rel === ".ani-novel/autorun" || rel.startsWith(".ani-novel/autorun/")) continue;
       if (rel === layout.versionsRootRel || rel.startsWith(`${layout.versionsRootRel}/`)) continue;
-      if (rel === layout.marketRadarDir || rel === layout.marketReportsDir || rel === layout.preferencesRel) continue;
+      if (rel === layout.marketRadarDir || rel === layout.marketReportsDir || rel === layout.preferencesRel || rel === layout.memeRadarDir) continue;
       if (entry.isDirectory()) await walk(rel);
       else if (entry.isFile() && /\.(?:md|ya?ml|txt|json)$/i.test(entry.name)) results.push(rel);
     }
@@ -1290,6 +1293,15 @@ export async function assembleChapterContext(novelDir, options = {}) {
     layers.ruleCards = [];
     layers.recentPreferences = [];
   }
+  // Chapter-local, dynamic and optional even in a delta. Never pass source titles to the writer.
+  if (role === "writer" && options.includeMemeHint !== false && chapter === state.nextChapter && state.phase !== "completed") {
+    try {
+      const selected = await readMemeSelection(novelDir, layout, state, chapter);
+      if (selected) layers.memeHint = selected.adaptation;
+    } catch (err) {
+      dropped.push({ section: "memeHint", reason: err.code ?? "READ_FAILED" });
+    }
+  }
   const totalChars = JSON.stringify(layers).length;
   const overBudget = totalChars > budgetCfg.maxChars;
   const budget = {
@@ -1316,6 +1328,7 @@ export async function assembleChapterContext(novelDir, options = {}) {
       ledgerChars: JSON.stringify(ledger).length,
       styleSampleChars: styleSample ? Array.from(styleSample).length : 0,
       ruleCardsCount: ruleCards.length,
+      memeHintChars: layers.memeHint?.length ?? 0,
     },
   };
   return { ok: true, role, chapter, layers, skippedAdaptations, totalChars, budget, staticDigest, ...(deltaRequested ? { staticLayersOmitted: !deltaFallbackReason, ...(deltaFallbackReason ? { deltaFallbackReason } : {}) } : {}) };

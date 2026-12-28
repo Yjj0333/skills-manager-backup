@@ -77,7 +77,10 @@ node <skill_dir>/scripts/novel_cli.mjs gacha-prompt <novel-dir> --chapter N --fo
 - `layers.ledger.unresolvedThreads` 每项除账本原字段外附带 `urgency`（已逾期/回收期内/即将到期/已排期/未排期）；支持可选 `dueFrom/dueTo`。无到期字段的旧账本仍可用。
 - 返回值包含 `budget: { maxChars, totalChars, overBudget, trimmed[], dropped[], sections{...} }`；`trimmed/dropped` 记录裁剪原因与数量，便于排查“为什么某个角色/伏笔没进来”。`overBudget=true` 时应调高 `--budget-chars` 或精简历史台账，而不是忽略报告。
 
-## 三、Prompt 合同（`buildPromptContract`，当前 `PROMPT_CONTRACT_VERSION = "1.2.1"`）
+- `layers.memeHint` 仅在 Writer 写到本书已选的下一章时出现。只含不超过 120 字的原创用法，计入 `budget.sections.memeHintChars` 和动态层，增量上下文不省略。无选择不注入，损坏记录跳过并记入 `budget.dropped`。
+- 整卷 `write` 有手选就沿用，没有才从本地择优。`layers.autoMemeHints` 只含候选 ID、分数、角度、方式及改编动作，长度计入 `budget.sections.autoMemeHintsChars`。同一章重复取上下文或恢复时，条件不变就复用原决定。原帖、来源角色和链接不进提示词。`repair`、Critic、Verifier 和定向微修都不附新的笑点提示。
+
+## 三、Prompt 合同（`buildPromptContract`，当前 `PROMPT_CONTRACT_VERSION = "1.3.1"`）
 
 ### 3.1 通用结构
 
@@ -91,6 +94,7 @@ node <skill_dir>/scripts/novel_cli.mjs gacha-prompt <novel-dir> --chapter N --fo
 
 由 `buildPromptContract({role:'writer', task:'write_chapter', ...})` 生成；模板在 `scripts/lib/prompt-contracts.mjs` 的 `writerPrompt()`。重点：
 
+- **对白归属与指代清晰**按 04 对所有题材生效，不依赖规则卡。写章、短篇和候选开篇共享同一要求。先分清谁对谁说，再精简专名和标签。回忆接回当下，转述保留清楚的视角。正常短对答和刻意匿名无需逐句点名。
 - 章节卡是唯一职责来源；brief 与预存章节卡可变细节冲突时以 brief 为准，但不得违背账本/世界硬规则/作者保护（见 04 第二节）。
 - 重大转折（主要角色死亡、核心 CP 确立/反转、结局走向）若章节卡与 brief 未明确授权，先停下给 2–3 个方向；不得擅自决定。
 - 不把计划、猜测、梦境、角色谎言写成已发生事实；不写“第X章/上一章/细纲/大纲/前文”等元文本字眼。
@@ -102,6 +106,7 @@ node <skill_dir>/scripts/novel_cli.mjs gacha-prompt <novel-dir> --chapter N --fo
 
 - **只读、无聊天历史**；不写正文、不改文件。
 - **放行优先**：无真实硬伤直接 `accepted`；不为了显得严格而硬找毛病；`repair` 仅限保留既定事件结果的局部修订；`replan` 仅限结构性冲突。
+- **对白归属检查**独立于对白统计。逐段按读到当句时的线索，检查说者、听者、转述来源、代词、动作归属与回忆切换。确实要靠后文反推或会误认时判 `repair`，沿用 `issues[]`，以 `category: "dialogue_attribution"` 标记。逐字引用误读处，说明混淆对象和最小修法。二审同样保护能辨发言方的匿名与自然对答。
 - **只列可逐字定位的原文证据**；每条 issue 建议字段：`severity(critical|high|medium|low)`、`category`、`quote`（草稿短摘录）、`problem`、`fixDirection`。
 - 输出一个 JSON 对象，字段遵循 `07-file-contracts-and-schemas.md` 的 Critic JSON 合同：`verdict/summary/issues/continuityDelta/newCharacterProfiles/actualTension`。`continuityDelta` 只写净变化，子字段可省略，禁止复制静态人物设定和旧物品清单。
 - 可选 `--preflight` 可传入 `check-overlap`/`check-style` 结果文本或 JSON；硬门禁结果 Critic 不得撤销。
@@ -136,6 +141,8 @@ node <skill_dir>/scripts/novel_cli.mjs gacha-prompt <novel-dir> --chapter N --fo
 ### 3.5 Repair / Expand / Trim（`--role writer --task repair|expand|trim`）
 
 共同输入：`--draft` 原文；`--repairs` 或 `--issues` 问题清单；`assemble-context` 上下文。
+
+修稿、扩写、精简、去 AI 味均保留必要的说话人提示。将 Critic 的 `dialogue_attribution` 条目原样纳入 `--repairs` 指向的问题清单，保留 `quote/problem/fixDirection`。自动写卷时也要读取 `lastIssues` 中的审稿意见，不能只看脚本给出的 `lastRepairInstructions`。修后连同相邻段重新验收。
 
 - **repair（定向微修）**：只处理清单点名句子；保留既定事件因果、人物/称呼、设定/知情边界、对白信息、章尾钩子；未点名段落尽量保留原句与原语感；字数目标 2000–2500（硬区间 1800–2500），不整章重写。
 - **expand（低字数补写）**：原文约 X 字时，提示词自动给出“补写约 targetMin-X 至 targetMax-X 字”，要求紧接最后一句无缝补写、不重复已有内容、不重写已有段落、不写下一章，最终落在 2000–2500 字（硬上限 2500）。
