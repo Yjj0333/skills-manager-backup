@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "skill_id": "4218aee2-d5ac-4b41-a131-1b1d59c50649",
+  "path": "ani-meme-radar",
+  "path_key": "ani-meme-radar",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/Yjj0333/ani-novel-skill/tree/main/skills/ani-meme-radar",
+    "subpath": "skills/ani-meme-radar",
+    "branch": "main",
+    "revision": "5cdfaeb7ce2b8d8502772883259ca926e0505983"
+  }
+}
