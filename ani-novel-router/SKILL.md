@@ -28,7 +28,7 @@ description: >-
 | 公开榜单、确认分析范围、题材和感觉卡、选卡开书提示词 | `ani-market-radar` |
 | 开书备库、更新本地梗百科、近音找梗、同类梗、选用撤回和用梗偏好 | `ani-meme-radar` |
 | 参考书拆解、70 维雷达、原创机制迁移与作者审批 | `ani-novel-deconstruct` |
-| 初始化、选题、双蓝图、人物卡、台账、规则卡、分卷和确认计划、推进下一卷 | `ani-novel-plan` |
+| 初始化建书、选题、双蓝图、人物卡、台账、文风卡与规则卡、分卷和确认计划、推进下一卷 | `ani-novel-plan` |
 | 单章或批次写作、章节去 AI 味、独立验收、黄金三章、按阻断报告定向修稿 | `ani-novel-draft` |
 | 授权 `autonomous_opening`、`auto-volume`、自动修复复审、暂停恢复、卷报抽检 | `ani-novel-auto` |
 | 跨章审查、番茄签约、上传版审计、导出、完结、真实发布 | `ani-novel-publish` |

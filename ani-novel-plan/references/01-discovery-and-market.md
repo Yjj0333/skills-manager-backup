@@ -70,11 +70,11 @@
 - 表达像资深网文编辑过选题：直接、具体、能看见剧情和收益，不写大段场景描写。
 - 三项之后只追加一句轻量引导，邀请作者回复编号、暂名、混合意见或想调整的爽点。
 - **作者选择后**：先复述其选中的频道、核心优势、首次兑现与连载循环，再进入 [02-blueprint-ledger-characters.md](./02-blueprint-ledger-characters.md) 生成两份发动机明显不同的蓝图。若作者混合候选，**只能保留一个主发动机**，其余元素服务于它，不做平均拼盘。
-- **规则卡自选步骤（开书显式确认，默认全部关闭）**：立项确认、进入正文前必须展示一次选择菜单。未经作者明确回复编号或预设，绝不自动开启任何规则卡。
-  1. **快捷套餐**：`female-core`（女频感情精简 4 卡）、`female-nocp`（女频无 CP 精简 4 卡）、`core-lean`（通用精简 3 卡）、`original-12`（老白爽文 12 卡）。
-  2. **15 张单卡自由勾选**：基础节奏（`mobile-short-paragraphs`、`no-setting-dump`、`dialogue-drives-plot`、`chapter-end-hook`、`golden-three-opening`）、女频感情与无 CP（`female-emotion-push-pull`、`no-cp-career`）、爽文金手指与战力（`ban-ai-cliches`、`content-safety-line`、`character-no-ooc`、`payoff-density`、`face-slap-three-beats`、`cheat-secrecy`、`power-no-regression`）、视角（`first-person-immersion`）。作者可直接回复编号或 id 组合。
-  3. **暂不启用**：回复“暂不启用/关闭”，保持 `ruleCards` 为空。
-  作者选定后才调用 `novel_cli.mjs rule-cards <novel-dir> --preset <name>` 或 `--only <id1,id2>` 落盘。已有老书缺少 `ruleCards` 字段时继续按空数组处理，保持向后兼容。
+- **建书必问：文风卡与写作规则卡自选步骤（默认全部关闭）**：建书（`init`）后、进入正文前**必须**向作者展示并提示选择文风卡与规则卡菜单。未经作者明确回复编号或预设，绝不自动开启任何卡片。
+  1. **12 张文风卡（默认关闭，建议每书单选 1 张）**：`urban-absurd-comedy`、`modern-sweet-light`、`suspense-cold-narrative`、`system-banter`、`historical-intrigue`、`ancient-household-subtle`、`era-slice-of-life`、`apocalypse-survival`、`xianxia-classical`、`urban-wealth-wish`、`fantasy-hotblooded`、`regret-angst-chase`。
+  2. **写作规则卡快捷套餐或 15 张单卡自由勾选**：快捷套餐 `female-core`（女频感情精简 4 卡）、`female-nocp`（女频无 CP 精简 4 卡）、`core-lean`（通用精简 3 卡）、`original-12`（老白爽文 12 卡）；15 张单卡包括基础节奏（`mobile-short-paragraphs`、`no-setting-dump`、`dialogue-drives-plot`、`chapter-end-hook`、`golden-three-opening`）、女频感情与无 CP（`female-emotion-push-pull`、`no-cp-career`）、爽文金手指与战力（`ban-ai-cliches`、`content-safety-line`、`character-no-ooc`、`payoff-density`、`face-slap-three-beats`、`cheat-secrecy`、`power-no-regression`）、视角（`first-person-immersion`）。作者可直接回复编号或 id 组合。
+  3. **暂不启用**：回复“暂不启用/关闭”，可执行 `novel_cli.mjs rule-cards <novel-dir> --preset none` 登记已确认关闭。
+  作者选定后才调用 `novel_cli.mjs rule-cards <novel-dir> --preset <name> --enable <style-id>`、`--only <id1,id2>` 或 `--preset none` 落盘。已有老书缺少 `ruleCards` 字段时继续按空数组处理，保持向后兼容。
 
 ## 五、八道质量闸门与六条禁止写法
 
