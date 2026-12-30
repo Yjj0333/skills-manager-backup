@@ -38,10 +38,12 @@ Two discriminated `tuple_kind` shapes, validated at ingestion by `validate_gold_
   "tuple_kind": "alignment",
   "claim_text": "<the prose claim under test>",
   "ref_text_excerpt": "<source-passage excerpt the judge will evaluate against; null for RETRIEVAL_FAILED tuples>",
-  "anchor": {"kind": "page" | "section" | "quote" | "paragraph" | "none", "value": "<...>"},
+  "anchor": {"kind": "page" | "section" | "quote" | "paragraph" | "none", "value": "<...>"} | null,
   "expected_judgment": "SUPPORTED" | "UNSUPPORTED" | "AMBIGUOUS" | "RETRIEVAL_FAILED"
 }
 ```
+
+`anchor` can be an object, `null` or left out; any other value fails validation. `null` (or a missing key) means no anchor was recorded, which is not the same as an object with kind `none`: kind `none` states that there is no anchor to retrieve, so in the audit pipeline the judge is skipped and `RETRIEVAL_FAILED` is the only expected judgment such a tuple can carry; the calibration runners still call the judge for such tuples (see Phase 1 and Phase 2 below).
 
 Alignment tuples MUST NOT carry any of: `constraint_under_test_id`, `constraint_under_test_rule_text`, `manifest_fixture_path` (rule (b)). Mixing constraint fields onto an alignment tuple corrupts the per-class confusion matrix because the judge call shape differs between the two kinds.
 
@@ -52,7 +54,7 @@ Alignment tuples MUST NOT carry any of: `constraint_under_test_id`, `constraint_
   "tuple_kind": "constraint",
   "claim_text": "<the prose claim under test>",
   "ref_text_excerpt": null,
-  "anchor": {"kind": "page" | "section" | ..., "value": "<...>"},
+  "anchor": {"kind": "page" | "section" | ..., "value": "<...>"} | null,
   "expected_judgment": "VIOLATED" | "NOT_VIOLATED",
   "constraint_under_test_id": "MNC-N" | "NC-CN-M",
   "constraint_under_test_rule_text": "<inline rule text>",     // EITHER this
@@ -124,7 +126,7 @@ The shape is the canonical contract `scripts/test_claim_audit_calibration.py` (T
 
 - `scripts/fixtures/claim_audit_calibration/centrality_gold_set.json`: synthetic seeded pairs covering genuine `central` findings (primary study and review synthesis), seeded `peripheral` side points, seeded `second_hand` attributions, abstract-only `undetermined` retrieval, a compound claim with mixed source roles, and untriggered background/definition citations (`expected_centrality: null`). Each excerpt holds only the section that its anchor names, because that is what Step 4 gives the judge. Each claim matches its excerpt in strength and scope, so that only the source role is tested. Synthetic fixtures are not human annotations; double human annotation should precede operational reliance.
 - `compute_cohens_kappa(labels_a, labels_b)`: computes inter-annotator Cohen's kappa between two human annotators (the reliability ceiling) and between judge predictions and gold labels.
-- `run_centrality_calibration(gold_set, judge_fn=..., repeats=1)`: reports per-label agreement/FNR/FPR across `{central, peripheral, second_hand, undetermined}`, keeps `central_false_positive_rate` (genuine `central` citations falsely flagged as `peripheral` or `second_hand`; a false `second_hand` label blocks the output) and `untriggered_false_flag_rate` separate from overall accuracy, and measures repeat-run stability (`unanimous_rate` and `pairwise_agreement_rate`) when `repeats > 1`. It scores the label that the pipeline would emit, so every valid label on an `abstract_only` item counts as `undetermined`. For the untriggered controls it also reports `untriggered_labeled_rate` (any label at all) and `untriggered_verdict_error_rate` (a verdict other than the expected one). Counts outside `stability` are runs, not items. Stability compares only runs with a usable `SUPPORTED` result and is `None` when no item has two; `n_unusable_runs` counts the rest.
+- `run_centrality_calibration(gold_set, judge_fn=..., repeats=1)`: reports per-label agreement/FNR/FPR across `{central, peripheral, second_hand, undetermined}`, keeps `central_false_positive_rate` (genuine `central` citations falsely flagged as `peripheral` or `second_hand`; a false `second_hand` label blocks the output) and `untriggered_false_flag_rate` separate from overall accuracy, and measures repeat-run stability (`unanimous_rate` and `pairwise_agreement_rate`) when `repeats > 1`. It scores the label that the pipeline would emit, so every valid label on an `abstract_only` item counts as `undetermined`. For the untriggered controls it also reports `untriggered_labeled_rate` (any label at all) and `untriggered_verdict_error_rate` (a verdict other than the expected one). Counts outside `stability` are runs, not items. Stability compares only runs with a usable `SUPPORTED` result and is `None` when no item has two; `n_unusable_runs` counts the rest. A judge call that raises is scored as an unusable run with no label and a wrong verdict, and `n_judge_errors` counts those runs, so one timeout does not stop the run.
 
 ---
 

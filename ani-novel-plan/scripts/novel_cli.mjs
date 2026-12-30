@@ -110,7 +110,7 @@ import { PROMPT_CONTRACT_VERSION, buildGachaPrompt, buildGoldenThreeAuditPrompt,
 import { applyVerifierToCritic } from "./lib/verifier.mjs";
 import { getDraftSnapshot, listDraftSnapshots, saveDraftSnapshot } from "./lib/draft-snapshots.mjs";
 import { exportLaobaiProject, validateLaobaiBackup } from "./lib/laobai-export.mjs";
-import { buildInitRuleCardsPrompt, describeRuleCards, getEnabledRuleCards, parseRuleCardIdList, resolveRuleCardPreset } from "./lib/rule-cards.mjs";
+import { describeRuleCards, getEnabledRuleCards, parseRuleCardIdList, resolveRuleCardPreset } from "./lib/rule-cards.mjs";
 import {
   autoAbort,
   autoClose,
@@ -285,15 +285,7 @@ async function cmdInit(positional, flags) {
     updatedAt: now,
   };
   await saveState(novelDir, state, layout);
-  const result = {
-    ok: true,
-    novelDir,
-    layout: layoutName,
-    scope,
-    ...(genre ? { genre } : {}),
-    state,
-    ruleCardsPrompt: buildInitRuleCardsPrompt(mode),
-  };
+  const result = { ok: true, novelDir, layout: layoutName, scope, ...(genre ? { genre } : {}), state };
   if (flags["prepare-memes"] === true) {
     try {
       result.memeLibrary = await prepareLibrary({dir:novelDir,layout,state},{

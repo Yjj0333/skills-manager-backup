@@ -128,7 +128,7 @@ export async function workflowNext(novelDir) {
     project = await loadState(novelDir);
   } catch (err) {
     if (err.code !== "NOVEL_NOT_FOUND") throw err;
-    return recommend("未初始化", PLAN, "init", "尚未检测到作品状态文件。", "请在独立小说目录初始化项目，建书时提示我选择文风卡和规则卡并开始立项。", [
+    return recommend("未初始化", PLAN, "init", "尚未检测到作品状态文件。", "请在独立小说目录初始化项目并开始立项。", [
       option("ani-market-radar", "market-scan", "先更新榜单并确认分析范围。"),
       option("ani-novel-deconstruct", "split-reference", "先拆解参考书，提炼可迁移的结构机制。"),
     ]);
@@ -190,15 +190,10 @@ export async function workflowNext(novelDir) {
       alternatives.push(option(step.recommendedSkill, step.action, step.copyablePrompt));
     }
     if (long && (chapter === first || (first === undefined && chapter === 1))) alternatives.push(autoOption);
-    const needsCardChoice = phase === "discovery" && state.ruleCards === undefined;
-    const baseReason = missing.length ? `尚缺 ${missing.join("、")}。`
+    const reason = missing.length ? `尚缺 ${missing.join("、")}。`
       : phase === "discovery" ? "立项尚未完成。" : "当前卷计划或曲线缺失、未确认或确认后已变化。";
-    const reason = needsCardChoice
-      ? (phase === "discovery" && !missing.length ? "立项尚未完成，尚未提示作者选择文风卡与规则卡。" : `${baseReason}尚未提示作者选择文风卡与规则卡。`)
-      : baseReason;
-    const promptPrefix = needsCardChoice ? "先提示我选择文风卡和规则卡（或暂不启用），再" : "请";
     return recommend(current, PLAN, long ? "confirm-plan" : "complete-blueprint", reason,
-      long ? `${promptPrefix}补齐大纲、当前卷章节卡与曲线，等我确认后运行 sync-hashes --confirm-plan。` : `${promptPrefix}完成短篇总纲和台账并进入写作阶段。`, alternatives);
+      long ? "请补齐大纲、当前卷章节卡与曲线，等我确认后运行 sync-hashes --confirm-plan。" : "请完成短篇总纲和台账并进入写作阶段。", alternatives);
   }
 
   if (needsGolden) return reviewStep(current, golden);

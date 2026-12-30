@@ -6,7 +6,7 @@
 
 - **Obsidian 知识库一等支持（默认布局）**：原生维护 `00_设定/`、`01_大纲/`、`02_正文/`、`03_台账/`，支持 YAML frontmatter、`[[双链]]` 互链与 `<!-- ani-sync:start/end -->` 防覆盖同步块，机器状态收拢于 `.ani-novel/` 不污染图谱；同时 100% 兼容 `--layout standard` 工程目录。
 - **长篇与短篇自适应**：长篇走完整分卷、5–10 章小高潮、张力曲线与独立 Critic 闭环；短篇可跳过分卷与复杂曲线快速成稿。
-- **可控写作与强去 AI 味**：写前先列 3–5 节拍（beats），日常默认每次只写 1 章（2000–2500 字，下限 1800 字）且不擅自续写；内置分层红线（禁用套话/高敏词/机械句式、弱模板词按预算、破折号单章清零、段控 40–130 字（≤150）、比喻密度与结尾顿悟拔高检测）与人类区间口径（单次自然用词保留，不逐词清零），并支持草稿阶段调用导入的去 AI 味 Skill 辅助；重大转折（死亡/CP/结局）走征询门禁。新书新章默认同步生成番茄上传版（短标题 4–10 字、硬上限 12、禁长标题与对称/双半句、绝不超过 25 字；`05_番茄上传版/第N卷 卷名/第NNN章_短标题.txt`；5 项交付前自检）；开书前按 `references/10` 选定番茄签约路线（A 完本/半连载、B 连载、C 短篇）与卡档字数，并内置《投稿前必查》9 条审稿红线自检。**硬门禁已闭环**：`commit-chapter` 自动重跑 `check-style` 与单章字数（1800–2500）校验，`check-overlap` 支持 `--against N|all` 跨章查重，`audit-upload` 一键审计番茄上传版并汇总全书破折号，`init --genre workplace`/`set-genre` 持久化题材后自动启用职场类阈值，专名复读按人物卡/台账名表检测；词表与阈值统一收敛在 `scripts/lib/platform-rules.mjs`。**提示词与质量工具链（P0/P1/P2）**：`build-prompt` 生成 Writer/Critic/Verifier/Repair 合同；`rule-cards` 启用 15 张作者写作规则卡预设；`apply-verifier` 做高风险结论有限二审；`check-style`/`check-overlap`/`audit-upload` 返回 `repairInstructions` 定向微修；`clean-draft` 清洗模型元信息；`snapshot-draft`/`list-drafts`/`show-draft` 留存草稿快照；`style-sample` 注入样章笔风；`gacha-prompt` 生成 A/B 候选提示词；`golden3-audit` 做黄金三章诊断。**整卷全自动**：`auto-volume` 状态机（preflight/start/next/submit/review/upload/close）逐章强制门禁并同步番茄上传版，每 10 章与卷末做证据核验复审，卷末写运行报告后停在 `awaiting_author`，不自动跨卷。
+- **可控写作与强去 AI 味**：写前先列 3–5 节拍（beats），日常默认每次只写 1 章（2000–2500 字，下限 1800 字）且不擅自续写；内置分层红线（禁用套话/高敏词/机械句式、弱模板词按预算、破折号单章清零、段控 15–45 字（手机 1–3 排，46–75 字/4–5 排每章最多 3 处，硬上限 75 字/5 排；一句完整动作或对话单段、对话前后动作 ≤1 句、段间空一行、关键反转/打脸台词单段置首）、比喻密度与结尾顿悟拔高检测）与人类区间口径（单次自然用词保留，不逐词清零），并支持草稿阶段调用导入的去 AI 味 Skill 辅助；重大转折（死亡/CP/结局）走征询门禁。新书新章默认同步生成番茄上传版（短标题 4–10 字、硬上限 12、禁长标题与对称/双半句、绝不超过 25 字；`05_番茄上传版/第N卷 卷名/第NNN章_短标题.txt`；5 项交付前自检）；开书前按 `references/10` 选定番茄签约路线（A 完本/半连载、B 连载、C 短篇）与卡档字数，并内置《投稿前必查》9 条审稿红线自检。**硬门禁已闭环**：`commit-chapter` 自动重跑 `check-style` 与单章字数（1800–2500）校验，`check-overlap` 支持 `--against N|all` 跨章查重，`audit-upload` 一键审计番茄上传版并汇总全书破折号，`init --genre workplace`/`set-genre` 持久化题材后自动启用职场类阈值，专名复读按人物卡/台账名表检测；词表与阈值统一收敛在 `scripts/lib/platform-rules.mjs`。**提示词与质量工具链（P0/P1/P2）**：`build-prompt` 生成 Writer/Critic/Verifier/Repair 合同；`rule-cards` 启用 15 张作者写作规则卡预设；`apply-verifier` 做高风险结论有限二审；`check-style`/`check-overlap`/`audit-upload` 返回 `repairInstructions` 定向微修；`clean-draft` 清洗模型元信息；`snapshot-draft`/`list-drafts`/`show-draft` 留存草稿快照；`style-sample` 注入样章笔风；`gacha-prompt` 生成 A/B 候选提示词；`golden3-audit` 做黄金三章诊断。**整卷全自动**：`auto-volume` 状态机（preflight/start/next/submit/review/upload/close）逐章强制门禁并同步番茄上传版，每 10 章与卷末做证据核验复审，卷末写运行报告后停在 `awaiting_author`，不自动跨卷。
 - **独立 Critic 验收与连续性防幻觉**：9 层上下文组装、防复演守卫、最多 2 次质量重写、账本自动合并人物状态/时间线/伏笔/物品与能力变化、5 类张力异常诊断。
 - **改稿与审查**：改稿先按节奏/人物/逻辑/文风举证诊断再修改；项目审查自动核验摘录剔除幻觉；TXT 导出自动剥离 Obsidian frontmatter。
 - **6 步分层长篇拆书 & 70 维结构雷达 & 反抄袭机制迁移**：剥离原文证据后再适配到目标作品限定章节。
@@ -77,7 +77,7 @@ ani-novel-skill/
 │  ├─ 10-fanqie-signing-and-publishing.md       # 番茄签约路线、卡档字数、投稿运营与审稿红线
 │  ├─ 11-auto-volume.md                         # 整卷全自动状态机、节点复审与卷末报告
 │  ├─ 12-prompt-contracts.md                    # Prompt 合同、上下文预算、诊断修复、草稿清洗与快照、文风母本、抽卡
-│  ├─ 13-rule-card-presets.md                   # 作者写作规则卡（15 张写作规则卡 + 12 张文风卡预设）的启用与注入
+│  ├─ 13-rule-card-presets.md                   # 作者写作规则卡（15 张老白同款预设）的启用与注入
 │  ├─ 14-fanqie-publisher-bridge.md             # 番茄两阶段发布合同
 │  └─ 15-meme-radar.md                          # 公开搜梗、按章选用与撤回
 ├─ scripts/

@@ -26,7 +26,7 @@ description: >-
 
 1. 先 `preflight`。仅长篇、writing、milestone、当前卷首、章节卡与曲线完整、作者已 `sync-hashes --confirm-plan` 才能启动。另获整卷授权后 `start <目录> --volume N --confirm`。不得代签、改计划或接管半卷。
 2. 循环 `next <目录> --with-context`，后续可加 `--delta`。首次、恢复和复审后的静态基线由 CLI 决定。只执行返回的 action，不猜游标。
-3. `write` / `repair` 由主智能体直写或按指令微修。换人说话必换行，叙述段 40–130 字、上限 150。`precheck --draft draft.md` 后切独立验收轮，只看权威上下文、草稿与检查结果，生成净变化 Critic JSON。仅 accepted 可 `submit --draft draft.md --critic critic.json --short-title <标题>`。不得自行越过状态机提交。
+3. `write` / `repair` 由主智能体直写或按指令微修。换人说话必换行，每段 15–45 字（1–3 排）、上限 60 字（4 排）。`precheck --draft draft.md` 后切独立验收轮，只看权威上下文、草稿与检查结果，生成净变化 Critic JSON。仅 accepted 可 `submit --draft draft.md --critic critic.json --short-title <标题>`。不得自行越过状态机提交。
 4. **仅每 10 章或卷末 review 派只读子智能体**（遵循已配置的 reviewEvery），核对连续性、台账、张力、伏笔、交付规则与逐条证据。由主智能体按指定 scope/from/to 回写 `review --report <报告>`。不逐章派 Writer、Critic 或 Repair。
 5. `fix_review` 是返回动作。局部阻断在额度内直接修稿，遵守作者保护边界，`sync-upload` 后立即同范围重审，不中途询问。仅涉及生死、核心 CP、结局、结构性重排、`replan`、超限或实际安全阻断才停交作者。
 6. `upload` 仅补全本地上传版和记录，不触发真实发布。卷末通过后 `close`，停在 `awaiting_author` 交作者抽检，不自动跨卷、完结或发布。
