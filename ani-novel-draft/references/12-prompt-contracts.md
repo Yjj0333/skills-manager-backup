@@ -35,6 +35,7 @@ node <skill_dir>/scripts/novel_cli.mjs golden3-audit <novel-dir> \
 
 # 6) 诊断 → 修复指令
 node <skill_dir>/scripts/novel_cli.mjs check-style <draft> --novel <novel-dir> --chapter N
+node <skill_dir>/scripts/novel_cli.mjs read-dialogue <draft> --paragraph N [--speech K]
 node <skill_dir>/scripts/novel_cli.mjs check-overlap <candidate> --against 3
 node <skill_dir>/scripts/novel_cli.mjs audit-upload <novel-dir>
 
@@ -80,7 +81,7 @@ node <skill_dir>/scripts/novel_cli.mjs gacha-prompt <novel-dir> --chapter N --fo
 - `layers.memeHint` 仅在 Writer 写到本书已选的下一章时出现。只含不超过 120 字的原创用法，计入 `budget.sections.memeHintChars` 和动态层，增量上下文不省略。无选择不注入，损坏记录跳过并记入 `budget.dropped`。
 - 整卷 `write` 有手选就沿用，没有才从本地择优。`layers.autoMemeHints` 只含候选 ID、分数、角度、方式及改编动作，长度计入 `budget.sections.autoMemeHintsChars`。同一章重复取上下文或恢复时，条件不变就复用原决定。原帖、来源角色和链接不进提示词。`repair`、Critic、Verifier 和定向微修都不附新的笑点提示。
 
-## 三、Prompt 合同（`buildPromptContract`，当前 `PROMPT_CONTRACT_VERSION = "1.3.1"`）
+## 三、Prompt 合同（`buildPromptContract`，当前 `PROMPT_CONTRACT_VERSION = "1.4.0"`）
 
 ### 3.1 通用结构
 
@@ -106,10 +107,11 @@ node <skill_dir>/scripts/novel_cli.mjs gacha-prompt <novel-dir> --chapter N --fo
 
 - **只读、无聊天历史**；不写正文、不改文件。
 - **放行优先**：无真实硬伤直接 `accepted`；不为了显得严格而硬找毛病；`repair` 仅限保留既定事件结果的局部修订；`replan` 仅限结构性冲突。
-- **对白归属检查**独立于对白统计。逐段按读到当句时的线索，检查说者、听者、转述来源、代词、动作归属与回忆切换。确实要靠后文反推或会误认时判 `repair`，沿用 `issues[]`，以 `category: "dialogue_attribution"` 标记。逐字引用误读处，说明混淆对象和最小修法。二审同样保护能辨发言方的匿名与自然对答。
+- **对白归属**　先逐句盲读，再核对机检提示。辨清说者、听者、转述来源、同姓称呼、代词、动作与声音归属。确会误认或须靠后文反推时判 `repair`，在 `issues[]` 用 `category: "dialogue_attribution"`，引最早误读处，说明可能混淆的双方和最小修法。二审独立判断，保留自然对答和发言方可辨的匿名悬念。
 - **只列可逐字定位的原文证据**；每条 issue 建议字段：`severity(critical|high|medium|low)`、`category`、`quote`（草稿短摘录）、`problem`、`fixDirection`。
 - 输出一个 JSON 对象，字段遵循 `07-file-contracts-and-schemas.md` 的 Critic JSON 合同：`verdict/summary/issues/continuityDelta/newCharacterProfiles/actualTension`。`continuityDelta` 只写净变化，子字段可省略，禁止复制静态人物设定和旧物品清单。
-- 可选 `--preflight` 可传入 `check-overlap`/`check-style` 结果文本或 JSON；硬门禁结果 Critic 不得撤销。
+- `--preflight` 可传 `check-style`、`check-overlap` 或 `auto-volume precheck` 的文本或 JSON。Critic 不得撤销硬门禁。`check-style` 的 `dialogueAttributionHints[]` 在自动预检位于 `style` 下。每项含 `kind`、`fromParagraphIndex`、`paragraphIndex`、`quote` 和 `reason`，只供定位，列入 `advisories`，不生成机检修复指令，不改变 `passed`。
+- 疑处用只读命令 `read-dialogue`，无需工程。N 是去掉 frontmatter 和章名后的非空正文段号，K 是段内真实发言序号，均从 1 计，K 默认 1。`prefix` 只含正文开头至指定发言的闭引号，另有段号、发言序号和 `quote`。不附后文、人物卡或机检理由。排除单纯因截断紧随引号的同句说话标签造成的误读。段内找不到对应发言会报 `DIALOGUE_NOT_FOUND`，不据此判错。无提示也要读全文。
 - 无草稿时提示词会明确“不得凭空 accepted”。
 
 ### 3.4 Verifier 与有限二审（P1 已接入）
@@ -142,7 +144,7 @@ node <skill_dir>/scripts/novel_cli.mjs gacha-prompt <novel-dir> --chapter N --fo
 
 共同输入：`--draft` 原文；`--repairs` 或 `--issues` 问题清单；`assemble-context` 上下文。
 
-修稿、扩写、精简、去 AI 味均保留必要的说话人提示。将 Critic 的 `dialogue_attribution` 条目原样纳入 `--repairs` 指向的问题清单，保留 `quote/problem/fixDirection`。自动写卷时也要读取 `lastIssues` 中的审稿意见，不能只看脚本给出的 `lastRepairInstructions`。修后连同相邻段重新验收。
+修稿、扩写、精简、去 AI 味均保留必要的说话人提示。把审稿确认的 `dialogue_attribution` 条目纳入 `--repairs`，保留 `quote/problem/fixDirection`。自动写卷时合看 `lastIssues` 和 `lastRepairInstructions`，同一项只修一次。只改最早误读处或紧前一段，修后从上一轮到下一次接话逐句盲读，再预检和独立验收。
 
 - **repair（定向微修）**：只处理清单点名句子；保留既定事件因果、人物/称呼、设定/知情边界、对白信息、章尾钩子；未点名段落尽量保留原句与原语感；字数目标 2000–2500（硬区间 1800–2500），不整章重写。
 - **expand（低字数补写）**：原文约 X 字时，提示词自动给出“补写约 targetMin-X 至 targetMax-X 字”，要求紧接最后一句无缝补写、不重复已有内容、不重写已有段落、不写下一章，最终落在 2000–2500 字（硬上限 2500）。
@@ -210,7 +212,7 @@ reviewedAt: "<完成时的UTC ISO 8601时间>"
 - `check-overlap` 的失败详情 `details.repairInstructions` 包含防复演指令；
 - `commit-chapter` 在 `CHAPTER_STYLE_REJECTED`、`CHAPTER_LENGTH_OUT_OF_RANGE`、`CHAPTER_OVERLAP_EXCEEDED` 的 `details` 中原样附带 `repairInstructions`/`repairSummary`；
 - `audit-upload` 顶层返回 `repairInstructions`/`repairSummary`（把逐章 style 指令与文件/标题/目录/上传结构问题合并）；
-- `auto-volume submit` 捕获可修复失败后，把指令写入运行记录的 `lastRepairInstructions`，`auto-volume next` 在 `action:"repair"` 时返回该字段并把可读行并入 `lastIssues`；仍保持原有 `maxRepair` 次数/状态机门禁。
+- `auto-volume submit` 捕获可修复失败后，把编号指令写入 `lastRepairInstructions`。Critic 要求修稿时，`lastIssues` 保留审稿意见，证据和修法齐全的 `dialogue_attribution` 也进入 `lastRepairInstructions`。如有二审，以合并结果为准。`auto-volume next` 在 `action:"repair"` 时返回两者，原有 `maxRepair` 与状态机门禁不变。
 
 ## 六、`clean-draft`（模型输出清洗）
 

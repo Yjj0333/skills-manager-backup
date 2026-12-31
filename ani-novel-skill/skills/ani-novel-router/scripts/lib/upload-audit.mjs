@@ -171,6 +171,7 @@ export async function auditFanqieUpload(novelDir, options = {}) {
       const style = analyzeProseStyle(body, 3, [], {
         workplace: Boolean(options.workplace),
         names: options.names ?? [],
+        characterNames: options.characterNames,
         chapter,
         title,
         dialogueMode: options.dialogueMode ?? await options.dialogueModeForChapter?.(chapter),
@@ -213,6 +214,8 @@ export async function auditFanqieUpload(novelDir, options = {}) {
         dialogueRatio: style.dialogueRatio,
         dialogueTurns: style.dialogueTurns,
         styleWarnings: style.warnings,
+        styleAdvisories: style.advisories,
+        dialogueAttributionHints: style.dialogueAttributionHints,
         styleRepairs: style.repairInstructions,
         markerHits: FORBIDDEN_ENDING_MARKERS.filter((m) => title.includes(m)),
       });
@@ -346,6 +349,9 @@ export async function auditFanqieUpload(novelDir, options = {}) {
       dashHits: c.dashHits,
       dialogueRatio: c.dialogueRatio,
       dialogueTurns: c.dialogueTurns,
+      // Cached chapters have no reading evidence in an incremental audit.
+      styleAdvisories: c.styleAdvisories ?? null,
+      dialogueAttributionHints: c.dialogueAttributionHints ?? null,
       volume: c.volume,
       file: c.relPath,
     })),

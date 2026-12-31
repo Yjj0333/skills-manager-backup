@@ -38,7 +38,7 @@ loop:
       # 默认不每章派子智能体，避免浪费 Token 与额外往返（已随 --with-context 附瘦身上下文）
       主智能体：基于 R.context（repair 附 R.lastIssues / lastRepairInstructions）→ 产出 draft.md 与 4–10 字短标题
       auto-volume precheck <novel-dir> --draft draft.md   # 1 次跑完清洗+风格+防复演
-      主智能体显式切换冷眼独立验收轮次（复用已读上下文+预检结果，不必重复拉第 2 份 critic 上下文）→ 产出 critic.json
+      主智能体切换独立验收轮次，按 04 逐句盲读，再查 style.dialogueAttributionHints 和其他预检结果 → 产出 critic.json
       auto-volume submit <novel-dir> --draft draft.md --critic critic.json --short-title "<短标题>"
         失败（退出码 2）：按返回的 code / lastIssues 重新走 write/repair（次数由状态机限制）
     case "review":
@@ -60,7 +60,7 @@ loop:
 
 - **角色与子智能体边界**：日常每章 `write/repair` 由主智能体分两轮完成（写作轮产出 draft.md 与短标题；独立验收轮产 critic.json，两者输出都不替代 CLI 门禁），**无需每章开子智能体**。仅在 **`review` 节点（默认每 10 章及卷末）**派发无主对话历史的独立只读 Critic 子智能体做跨章体检。有限二审由主智能体另开独立验收轮次，不能扩展每章派发范围。
 - **单章最多重写**：`maxRepair` 默认 2（首次草稿 + 最多 2 次重写），`submit` 失败会累计 `cursor.attempt`；超过上限立即 `blocked`（`MAX_REPAIR_EXCEEDED`），保留稳定章节不落盘。
-- **P0 定向修复交接**：`next` 返回 `action:"repair"` 时除 `lastIssues` 外还返回 `lastRepairInstructions`（来自 `check-style`/`check-overlap`/字数门禁的编号指令，已由 `auto-volume submit` 写入运行记录）。Writer 可用 `novel_cli build-prompt <novel-dir> --role writer --task repair|expand|trim --chapter N --draft <draft> --repairs <repair-instructions.json>` 生成定向修复提示词；`commit-chapter` 会自动 `clean-draft` 并重跑全部门禁。`repairInstructions` 只是可执行修法，不替代 Critic 验收，也不改变 `maxRepair`/状态机阻断规则。
+- **P0 定向修复交接**　`next` 返回 `action:"repair"` 时合看 `lastIssues` 与 `lastRepairInstructions`。前者保留审稿原意见，后者含机检指令或审稿确认且有原文、问题和修法的 `dialogue_attribution`，二审驳回项不修。用 `build-prompt <novel-dir> --role writer --task repair|expand|trim --chapter N --draft <draft> --repairs <repair-instructions.json>` 生成修复提示词。同一问题只修一次，修后连相邻对答重新盲读、预检和独立验收。机检归属提示只定位，不消耗重写次数。`commit-chapter` 仍自动 `clean-draft` 并重跑全部门禁，`maxRepair` 不变。
 - **P1 有限二审**：`--verify-high` 开启后，若 Critic 非 accepted 或 issues 含 critical/high：`submit` 未带 `--verify <verifier.json>` 会抛 `VERIFIER_REQUIRED`（**不增加 `cursor.attempt`、不落盘**）；主智能体用 `build-prompt --role verifier --task verify --chapter N --draft <draft> --issues <critic-issues.json>` 生成只读 Verifier 提示词，切换到独立二审轮次，产出 `{id, verdict: confirmed|dismissed, reason, minimalFix}` JSON，再带 `--verify` 重新 submit。合并规则：每个 critical/high 必须有裁决且覆盖 ≥ceil(50%)；未单列的非 high 保守按 confirmed；全部 dismissed 且 Critic 有 `continuityDelta/actualTension` 时可将 `repair/replan` 覆盖为 `accepted`；原 accepted 但确认 high/critical 时降级为 `repair`（critical→`replan`）；覆盖不足抛 `VERIFIER_COVERAGE_INSUFFICIENT`。合并后的 critic 写入 `.ani-novel/autorun/merged-critic-chNNN.json` 供 `commit-chapter` 使用；成功提交后章记录/返回值带 `verification` 摘要，`repairs` 不增加。二审不替代作者抽检或原 `maxRepair`。
 - **P2 被拒草稿快照**：`submit` 遇到 Critic 非 accepted（`critic-rejected:*` / `critic-replan`）、commit 可修复拒绝（`commit-rejected:<CODE>`）或不可修复阻断（`commit-blocked:<CODE>`）时，会自动把本次草稿保存到 `workspace/versions/chapter-NNN/`（Obsidian `.ani-novel/versions/chapter-NNN/`），返回/失败记录带 `snapshot` 路径；默认保留最近 10 个，不进入 `state.files`/`validate`/`audit-upload`，**不自动回滚或覆盖稳定正文**。查看用 `list-drafts <novel-dir> [--chapter N]`、`show-draft <novel-dir> --chapter N [--attempt K]`；手动外部候选可用 `snapshot-draft` 留档。
 - **章节提交契约**：沿用 04 的 Critic JSON（`verdict: accepted` 才可提交，`replan` 直接停机交作者）；`commit-chapter` 自动复核正文 1800–2500 字、`check-style` warnings 清零、与最近 `overlap-window` 章（默认 10，可 `all`）防复演、专名复读、持久化题材的职场类阈值；任何一项不过都不写任何文件。

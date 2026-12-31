@@ -99,6 +99,7 @@ import {
 import {
   analyzeProseStyle,
   chapterOverlapRatio,
+  readDialoguePrefix,
   shingleContainmentRatio,
 } from "./lib/prose-style.mjs";
 import { CHAPTER_LENGTH, DASH_LIMIT, PLATFORM_RULES_VERSION } from "./lib/platform-rules.mjs";
@@ -199,7 +200,7 @@ export {
 
 const COMMAND_LIST = [
   "init", "status", "workflow-next", "sync-hashes", "sync-obsidian", "validate", "set-genre",
-  "check-overlap", "check-style", "commit-chapter", "audit-upload", "auto-volume",
+  "check-overlap", "check-style", "read-dialogue", "commit-chapter", "audit-upload", "auto-volume",
   "advance-volume", "set-phase", "assemble-context", "pref",
   "build-prompt", "clean-draft",
   "apply-verifier", "golden3-audit",
@@ -725,6 +726,19 @@ async function cmdCheckOverlap(positional, flags) {
   return base;
 }
 
+// No project, later prose, speaker guesses or preflight hints in a blind reading.
+async function cmdReadDialogue(positional, flags) {
+  const { paragraph, speech = "1" } = flags;
+  const positive = (s) => typeof s === "string" && /^[1-9]\d*$/.test(s) && Number.isSafeInteger(Number(s));
+  if (positional.length !== 1 || !positive(paragraph) || !positive(speech)) {
+    throw new CliError("INVALID_ARGS", "用法: read-dialogue <text-file> --paragraph N [--speech K]（正文非空段、段内发言均从 1 计）");
+  }
+  const text = await readFile(path.resolve(positional[0]), "utf8");
+  const reading = readDialoguePrefix(text, Number(paragraph), Number(speech));
+  if (!reading) throw new CliError("DIALOGUE_NOT_FOUND", "指定正文段中没有对应的发言，请核对段号和发言序号。");
+  return { ok: true, ...reading };
+}
+
 async function cmdCheckStyle(positional, flags) {
   if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: check-style <text-file> [--max-similes-per-1k 3] [--extra-cliches 词1,词2] [--workplace] [--genre g] [--novel <dir>] [--names 名1,名2] [--names-file <path>] [--final] [--chapter N] [--dialogue-mode normal|solo]");
   const maxSimiles = flags["max-similes-per-1k"] !== undefined ? Number(flags["max-similes-per-1k"]) : 3;
@@ -733,17 +747,17 @@ async function cmdCheckStyle(positional, flags) {
 
   let state = null;
   let layout = null;
-  let baseNames = [];
+  let collected;
   if (typeof flags.novel === "string" && flags.novel) {
     const loaded = await loadState(path.resolve(flags.novel));
     state = loaded.state;
     layout = loaded.layout;
-    baseNames = (await collectEntityNames(path.resolve(flags.novel), loaded)).names;
+    collected = await collectEntityNames(path.resolve(flags.novel), loaded);
   }
   const names = await resolveNameList({
     namesFlag: flags.names,
     namesFile: flags["names-file"] ? String(flags["names-file"]) : null,
-    baseNames,
+    baseNames: collected?.names,
   });
   const genre = resolveGenreFlag(flags, state);
   const workplace = isWorkplaceGenre(genre);
@@ -754,6 +768,7 @@ async function cmdCheckStyle(positional, flags) {
   return analyzeProseStyle(text, maxSimiles, extraCliches, {
     workplace,
     names,
+    characterNames: speakerNames(names, collected),
     chapter,
     dialogueMode,
     finalChapter: flags.final === true ? true : undefined,
@@ -777,6 +792,11 @@ async function cmdStyleRules(positional, flags) {
   throw new CliError("INVALID_ARGS", "用法: style-rules <novel-dir> --list | --add <rule.yaml> | --remove <rule-id>");
 }
 
+function speakerNames(names, collected) {
+  const nonCharacters = new Set([...(collected?.places ?? []), ...(collected?.terms ?? [])]);
+  return names.filter((name) => !nonCharacters.has(name));
+}
+
 async function cmdAuditUpload(positional, flags) {
   if (!positional[0]) throw new CliError("INVALID_ARGS", "用法: audit-upload <novel-dir> [--dir <上传目录>] [--workplace] [--genre g] [--final] [--names 名1,名2] [--names-file <path>] [--dialogue-mode normal|solo]");
   const novelDir = path.resolve(positional[0]);
@@ -793,6 +813,7 @@ async function cmdAuditUpload(positional, flags) {
     uploadDir: typeof flags.dir === "string" && flags.dir ? flags.dir : undefined,
     workplace: isWorkplaceGenre(genre),
     names,
+    characterNames: speakerNames(names, collected),
     dialogueMode,
     dialogueModeForChapter: chapterDialogueModeResolver(novelDir, state, layout),
     customStyleRules: state.customStyleRules,
@@ -1170,7 +1191,7 @@ async function cmdAssembleContext(positional, flags) {
 }
 
 async function cmdBuildPrompt(positional, flags) {
-  const usage = "用法: build-prompt <novel-dir> [--role writer|critic|verifier] [--task write_chapter|critic|verify|repair|expand|trim] [--chapter N] [--brief \"...\"] [--draft <path>] [--issues <path>] [--repairs <path>] [--out <path>] [--budget-chars N] [--final]";
+  const usage = "用法: build-prompt <novel-dir> [--role writer|critic|verifier] [--task write_chapter|critic|verify|repair|expand|trim] [--chapter N] [--brief \"...\"] [--draft <path>] [--preflight <path>] [--issues <path>] [--repairs <path>] [--out <path>] [--budget-chars N] [--final]";
   if (!positional[0]) throw new CliError("INVALID_ARGS", usage);
   const novelDir = path.resolve(positional[0]);
   const role = String(flags.role ?? "writer");
@@ -1757,6 +1778,7 @@ const COMMANDS = {
   "set-genre": cmdSetGenre,
   "check-overlap": cmdCheckOverlap,
   "check-style": cmdCheckStyle,
+  "read-dialogue": cmdReadDialogue,
   "commit-chapter": cmdCommitChapter,
   "audit-upload": cmdAuditUpload,
   "auto-volume": cmdAutoVolume,

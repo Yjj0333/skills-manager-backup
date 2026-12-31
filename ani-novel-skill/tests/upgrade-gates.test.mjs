@@ -24,9 +24,9 @@ import {
 import { analyzeChapterTitle, analyzeDialogueRhythm, analyzeProseStyle } from "../scripts/lib/prose-style.mjs";
 import { buildPromptContract, PROMPT_CONTRACT_VERSION } from "../scripts/lib/prompt-contracts.mjs";
 
-function fillerParagraphs(count = 26) {
+function fillerParagraphs(count = 34) {
   return Array.from({ length: count }, (_, index) => (
-    `场景记录${index + 1}里，窗边的灯影落在桌面，纸页边角压着旧钥匙，门外脚步绕过长廊又停在台阶下，屋里的人把账册翻到下一页。`
+    `记录${index + 1}，灯影落在纸页边角，旧钥匙压住账册，门外脚步停在台阶下。`
   ));
 }
 
@@ -130,17 +130,31 @@ test("same-paragraph dialogue blocks crowded exchanges and advises on long ambig
 });
 
 test("workplace short same-speaker action dialogue is exempt from short narration advisory", () => {
-  const paragraph = "她垂眼，将文件轻放到桌角：“等下，先看这个。”";
-  assert.ok(paragraph.length < 40);
-  assert.ok("等下，先看这个。".length / paragraph.length < 0.6);
-  const text = bodyWithDialogue(["她垂眼，将文件轻放到桌角：“等下，先看这个。”"]);
+  const paragraph = "她摇头：“先看这个。”";
+  assert.ok(paragraph.length < 15);
+  assert.ok("先看这个。".length / paragraph.length < 0.6);
+  const text = bodyWithDialogue([paragraph]);
   const result = style(text, { workplace: true });
   assert.ok(result.dialogueRhythm.dialogueParagraphs.length > 0);
-  assert.equal(result.advisories.some((message) => message.includes("不足 40 字的纯叙述段")), false);
+  assert.equal(result.advisories.some((message) => message.includes("不足 15 字的纯叙述段")), false);
   assert.equal(result.repairInstructions.some((item) => item.rule.includes("叙述段偏短")), false);
-  assert.ok(style("她将文件放到桌角，等待表决。", { workplace: true }).advisories.some((message) => message.includes("不足 40 字的纯叙述段")));
-  const long = style("她".repeat(151) + "：“等下，先看这个。”", { workplace: true });
-  assert.ok(long.warnings.some((message) => message.includes("超过 150 字")));
+  assert.ok(style("她放下文件。", { workplace: true }).advisories.some((message) => message.includes("不足 15 字的纯叙述段")));
+  assert.equal(style("她".repeat(45), { workplace: true }).overTargetParagraphCount, 0);
+  const threeMid = style(["她".repeat(55), "他".repeat(68), "风".repeat(75)].join("\n\n"));
+  assert.equal(threeMid.overTargetParagraphCount, 3);
+  assert.equal(threeMid.longParagraphCount, 0);
+  assert.equal(threeMid.overTargetParagraphOverLimit, 0);
+  assert.equal(threeMid.passed, true);
+  const fourMid = style(["她".repeat(55), "他".repeat(62), "风".repeat(70), "门".repeat(75)].join("\n\n"));
+  assert.equal(fourMid.overTargetParagraphCount, 4);
+  assert.equal(fourMid.longParagraphCount, 0);
+  assert.equal(fourMid.overTargetParagraphOverLimit, 1);
+  assert.equal(fourMid.passed, false);
+  assert.ok(fourMid.warnings.some((message) => message.includes("超过每章最多 3 处")));
+  const long = style("她".repeat(76));
+  assert.equal(long.longParagraphCount, 1);
+  assert.equal(long.passed, false);
+  assert.ok(long.warnings.some((message) => message.includes("超过 75 字")));
 });
 
 test("rule-card prompt and reference descriptions stay aligned", async () => {
@@ -175,10 +189,10 @@ test("rule-card prompt and reference descriptions stay aligned", async () => {
   assert.ok(criticWithStyle.prompt.includes("都市神豪爽文风"));
   const source = await readFile(path.resolve("scripts/lib/rule-cards.mjs"), "utf8");
   const reference = await readFile(path.resolve("references/13-rule-card-presets.md"), "utf8");
-  const cardOne = "换人说话必换行；同一人的简短动作/神态（≤1 句）可与该人对话同段；关键反转、打脸台词单独成段并放在段首。";
+  const cardOne = "单段最好控制在 45 字左右（手机 1–3 排），46–75 字（4–5 排）每章最多 2–3 处（硬上限 3 处），单段绝不超过 75 字（5 排）；一句完整的动作或对话单独成段；段落之间空一行；换人说话必换行；对话前后的动作描写不超过 1 句，同一人的简短动作/神态（≤1 句）可与该人对话同段；关键反转、打脸台词必须单独成段，放在段首。";
   const cardEight = "换人说话必换行，同一人简短动作/神态可与该人对话同段";
   assert.ok(source.includes(cardOne));
-  assert.ok(reference.includes("换人说话必换行；同一人的简短动作/神态（≤1 句）可与该人对话同段；关键反转、打脸台词单独成段并放在段首"));
+  assert.ok(reference.includes(cardOne));
   assert.ok(source.includes(cardEight));
   assert.ok(reference.includes(cardEight));
 });
@@ -217,19 +231,27 @@ test("short 1-3 char standalone replies count as dialogue while inline quoted te
   assert.deepEqual(shortAside.advisories, []);
 
   const workplaceShort = style(bodyWithDialogue(["“走。”", "她问：“走？”"]), { workplace: true });
-  assert.equal(workplaceShort.advisories.some((message) => message.includes("不足 40 字的纯叙述段")), false);
+  assert.equal(workplaceShort.advisories.some((message) => message.includes("不足 15 字的纯叙述段")), false);
   const workplaceTerm = style("她把“废物”两个字写在纸上。", { workplace: true });
-  assert.ok(workplaceTerm.advisories.some((message) => message.includes("不足 40 字的纯叙述段")));
+  assert.ok(workplaceTerm.advisories.some((message) => message.includes("不足 15 字的纯叙述段")));
 });
 
 test("writer prompt and exported prompt version include dialogue paragraph boundary rule", () => {
   const result = buildPromptContract({ state: {}, layers: {}, role: "writer", task: "write_chapter", chapter: 1 });
-  assert.equal(PROMPT_CONTRACT_VERSION, "1.3.1");
+  assert.equal(PROMPT_CONTRACT_VERSION, "1.4.0");
   assert.ok(result.prompt.includes("对话单独成段"));
   assert.ok(result.prompt.includes("换人说话必换行"));
   assert.ok(result.prompt.includes("同一人简短动作/神态可与该人台词同段"));
+  assert.ok(result.prompt.includes("一句完整的动作或对话单独成段"));
+  assert.ok(result.prompt.includes("对话前后的动作描写不超过 1 句"));
+  assert.ok(result.prompt.includes("段落之间空一行"));
+  assert.ok(result.prompt.includes("关键反转、打脸台词必须单独成段，放在段首"));
+  assert.ok(result.prompt.includes("最多 3 处"));
+  assert.ok(result.prompt.includes("75 字"));
   const critic = buildPromptContract({ state: {}, layers: {}, role: "critic", task: "critic", chapter: 1, draft: "## 第1章 夜雨账本\n\n她停下脚步。" });
   assert.ok(critic.prompt.includes("是否存在换人说话未换行、不同角色台词混挤在同一段"));
+  assert.ok(critic.prompt.includes("一句完整的动作或对话未单独成段"));
+  assert.ok(critic.prompt.includes("46–75 字偏长段超过每章 3 处"));
 });
 
 test("same-paragraph boundaries preserve asides and enforce deterministic hard cases", () => {

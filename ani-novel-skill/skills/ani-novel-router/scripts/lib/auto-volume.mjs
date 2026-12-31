@@ -281,6 +281,7 @@ async function auditUpload(novelDir, state, layout, { final = false, onlyChapter
   return auditFanqieUpload(novelDir, {
     workplace: isWorkplaceGenre(state.genre),
     names: collected.names,
+    characterNames: collected.characters,
     dialogueModeForChapter: dialogueModeForChapter ?? chapterDialogueModeResolver(novelDir, state, layout),
     customStyleRules: state.customStyleRules,
     final,
@@ -868,6 +869,7 @@ export async function autoPrecheck(novelDir, opts = {}, deps = {}) {
   const style = analyzeProseStyle(raw, 3, [], {
     workplace: isWorkplaceGenre(state.genre),
     names: collected.names,
+    characterNames: collected.characters,
     chapter,
     dialogueMode: parseDialogueModeOverride(opts["dialogue-mode"]) ?? await chapterDialogueModeResolver(novelDir, state, layout)(chapter),
     customStyleRules: state.customStyleRules,
@@ -933,6 +935,7 @@ export async function autoPrecheck(novelDir, opts = {}, deps = {}) {
       longSpeechCount: style.longSpeechCount,
       warnings: style.warnings,
       advisories: style.advisories,
+      dialogueAttributionHints: style.dialogueAttributionHints,
     },
     overlap: {
       passed: !overlapBlocked,
@@ -946,7 +949,7 @@ export async function autoPrecheck(novelDir, opts = {}, deps = {}) {
       ...(style.repairInstructions ?? []),
     ],
     hint: passed
-      ? "预检全过；直接切换冷眼验收轮次产 critic.json 并运行 auto-volume submit。"
+      ? "预检已过。独立验收先逐句盲读，再核对 style.dialogueAttributionHints。确认歧义才判 repair，生成 critic.json 后运行 auto-volume submit。"
       : "预检未过；按 repairInstructions 一次改完后重跑 precheck。",
   };
 }
@@ -1093,6 +1096,13 @@ async function recordRepairableFailure(novelDir, run, failure) {
       : []),
     failure.message,
   ].filter(Boolean).slice(0, 60);
+  // Keep the original Critic evidence in lastIssues. Only a reviewed finding,
+  // never a precheck hint, supplies an actionable dialogue repair.
+  if (failure.code === "CRITIC_NOT_ACCEPTED" && Array.isArray(failure.issues)) {
+    run.lastRepairInstructions.push(...failure.issues
+      .filter((item) => item?.category === "dialogue_attribution" && item.quote && item.problem && item.fixDirection)
+      .map((item) => ({ ...item, rule: "对白归属" })));
+  }
   run.lastFailure = {
     code: failure.code,
     message: failure.message,

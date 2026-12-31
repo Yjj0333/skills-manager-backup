@@ -33,12 +33,12 @@ const memeLibs = ["meme-sources.mjs","meme-radar.mjs","meme-library.mjs","meme-w
 const NOVEL_LIBS = [
   ...memeLibs,
   "common.mjs", "simple-yaml.mjs", "tension.mjs", "platform-rules.mjs",
-  "custom-style-rules.mjs", "prose-style.mjs", "novel-store.mjs", "laobai-export.mjs", "entity-names.mjs",
+  "custom-style-rules.mjs", "dialogue-attribution.mjs", "prose-style.mjs", "novel-store.mjs", "laobai-export.mjs", "entity-names.mjs",
   "upload-audit.mjs", "fanqie-publish.mjs", "auto-volume.mjs", "draft-cleaning.mjs",
   "draft-snapshots.mjs", "prompt-contracts.mjs", "rule-cards.mjs", "verifier.mjs",
   "deconstruction.mjs", "market-radar.mjs", "workflow-next.mjs", "meme-selection.mjs",
 ];
-const storeLibs = ["common.mjs", "simple-yaml.mjs", "tension.mjs", "platform-rules.mjs", "custom-style-rules.mjs", "prose-style.mjs", "rule-cards.mjs", "novel-store.mjs", "meme-selection.mjs"];
+const storeLibs = ["common.mjs", "simple-yaml.mjs", "tension.mjs", "platform-rules.mjs", "custom-style-rules.mjs", "dialogue-attribution.mjs", "prose-style.mjs", "rule-cards.mjs", "novel-store.mjs", "meme-selection.mjs"];
 const novelCli = { scripts: ["novel_cli.mjs"], libs: NOVEL_LIBS, referenceCliRewrite: null };
 const writingCli = { ...novelCli, scripts: ["novel_cli.mjs","meme_cli.mjs"] };
 const production = "04-chapter-production-and-critique.md";

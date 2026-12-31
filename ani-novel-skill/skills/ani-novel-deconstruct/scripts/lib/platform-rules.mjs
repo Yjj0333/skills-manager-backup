@@ -61,9 +61,10 @@ export const DASH_LIMIT = {
 // 职场类专项阈值。
 export const WORKPLACE_RULES = {
   dialogueRatio: 0.5,
-  paragraphTargetMin: 40,
-  paragraphTargetMax: 130,
-  paragraphHardMax: 150,
+  paragraphTargetMin: 15,
+  paragraphTargetMax: 45,
+  paragraphHardMax: 75,
+  overTargetParagraphMaxPerChapter: 3,
   openingWindowChars: 300,
 };
 
@@ -77,8 +78,8 @@ export const DIALOGUE_RHYTHM = Object.freeze({
   minCharCountForTurnGate: 1200,
   maxConsecutiveBareDialogueAdvisory: 4,
   maxConsecutiveBareDialogueHard: 5,
-  singleSpeechAdvisoryMaxChars: 90,
-  singleSpeechHardMaxChars: 130,
+  singleSpeechAdvisoryMaxChars: 45,
+  singleSpeechHardMaxChars: 75,
   minRealSpeechChars: 4,
   maxSameParagraphSpeechesHard: 3,
   sameParagraphMiddleNarrationAdvisoryChars: 20,

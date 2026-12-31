@@ -15,7 +15,7 @@ description: >-
 遇到热梗或流行语，核对时代、人物口吻、跨章重复、时效、强行玩梗与读者能否脱离出处看懂。必要时对照本书用梗历史，角色回扣须有新的作用。检查原帖链接、卡号和素材说明是否误入正文。只对实际问题举证，不要求每章用梗。
 
 - 依 [05](./references/05-project-review-and-export.md) 在本卷每 10 章、阶段大高潮、计划卡用尽或卷末审查。卷末审全卷，批次看最近十章。`auto-volume` 的节点和报告回写始终归 `ani-novel-auto`。
-- 先定范围与目标，读取总纲、人物、台账、卷计划、张力曲线和已提交正文。用 `stats`、`diagnose-tension` 和 `audit-upload` 找异常。机检不能代替实际阅读。
+- 先定范围与目标，读取总纲、人物、台账、卷计划、张力曲线和已提交正文。用 `stats`、`diagnose-tension` 和 `audit-upload` 找异常。对白按 05 逐句盲读，再核对逐章 `dialogueAttributionHints`。疑处用 `read-dialogue` 遮住后文，确认歧义才记录 `dialogue_attribution`，复核时连读上下文。
 - 分批交独立只读 Critic，核对人物动机、知情边界、称呼、时间、物品状态、伏笔回收、节奏与跨章复演。每项指出位置、原文短摘录、影响和最小修复建议。用 `verify-evidence <目录> --input <文件>` 核验，无法定位的证据剔除。
 - 主智能体按 05 将最终报告写入本书 reviews，记录审查类型、卷号、起止章、逐章哈希、结论及时间。存在有效 high / critical 时 `passed: false`，首选 `ani-novel-draft` 依据报告定向修稿，禁止在此反复审查同一版正文。正文更新后重审原范围。通过后等作者抽检，跨卷交 `ani-novel-plan`。
 

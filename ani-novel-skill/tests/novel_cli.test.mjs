@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { parseYaml, stringifyYaml } from "../scripts/lib/simple-yaml.mjs";
 import { analyzeCooccurrenceRules } from "../scripts/lib/custom-style-rules.mjs";
+import { auditFanqieUpload } from "../scripts/lib/upload-audit.mjs";
 import { mergeLedgerWithDiagnostics } from "../scripts/lib/novel-store.mjs";
 import { buildEntries, familyRows } from "../scripts/lib/meme-library.mjs";
 import { buildModularSkills, countSkillMdChars, normalizeSkillMdText } from "../scripts/build-skills.mjs";
@@ -48,7 +49,8 @@ function cleanChapterText(lead, tag, paragraphs = 24) {
     fillers.push(`${tag}值班人抬眼说：“${tag}第${i}句，先看账。”`);
   }
   for (let i = 1; i <= paragraphs; i += 1) {
-    fillers.push(`${tag}第${i}回，${tag}清点木箱，${tag}翻看账册，${tag}核对回执，${tag}验过钥匙，${tag}封好封条，${tag}记下时辰，${tag}候着掌柜，${tag}守住仓门。`);
+    fillers.push(`${tag}第${i}回，${tag}清点木箱，${tag}翻看账册，${tag}核对回执，${tag}验过钥匙。`);
+    fillers.push(`${tag}第${i}趟，${tag}封好封条，${tag}记下时辰，${tag}候着掌柜，${tag}守住仓门。`);
   }
   return [lead, ...fillers].join("\n\n");
 }
@@ -279,7 +281,7 @@ test("4. commit-chapter enforces plan confirmation, merges ledger, verifies tens
     const novelDir = path.join(tmp, "novel-milestone");
     await seedOpeningNovel(novelDir, "milestone");
 
-    const ch1Draft = cleanChapterText("陈管事把扣款单拍在桌上，右手黄玉扳指磕得木板咚咚响。林辰摩挲着左手停摆的机械表冠，掏出早已备好的原始复写底联，当众指出货单签名比对不上。仓库内外一片哗然，陈管事被迫延后三天结算，却在转身离去前冷笑着通知上游货主断供，更大的风波立刻逼近。", "旧仓");
+    const ch1Draft = cleanChapterText("陈管事把扣款单拍在桌上，右手黄玉扳指磕得木板咚咚响。\n\n林辰摩挲着左手停摆的机械表冠，掏出早已备好的原始复写底联，当众指出货单签名比对不上。\n\n仓库内外一片哗然，陈管事被迫延后三天结算，却在转身离去前冷笑着通知上游货主断供，更大的风波立刻逼近。", "旧仓");
     const draftPath = path.join(tmp, "draft1.md");
     const criticPath = path.join(tmp, "critic1.json");
     await writeFile(draftPath, ch1Draft, "utf8");
@@ -339,7 +341,7 @@ test("4. commit-chapter enforces plan confirmation, merges ledger, verifies tens
     assert.ok(ledgerAfter.characters[0].knowledge.includes("陈管事与上游货主私下串通"));
 
     // Unmatched quote caps confidence to 0.35 on chapter 2
-    const ch2Draft = cleanChapterText("第二天清晨林辰赶赴港口仓库，绕过陈管事直接找到冷链运输队老板，拿出一份保底周转协议换取备用货源。就在双方即将落笔时，行会稽查突然现身封锁码头，宣称有人举报旧仓偷逃税款。", "港口");
+    const ch2Draft = cleanChapterText("第二天清晨林辰赶赴港口仓库，绕过陈管事直接找到冷链运输队老板，拿出一份保底周转协议换取备用货源。\n\n就在双方即将落笔时，行会稽查突然现身封锁码头，宣称有人举报旧仓偷逃税款。", "港口");
     const draft2Path = path.join(tmp, "draft2.md");
     const critic2Path = path.join(tmp, "critic2.json");
     await writeFile(draft2Path, ch2Draft, "utf8");
@@ -555,7 +557,7 @@ test("7. Obsidian layout (default) end-to-end: frontmatter chars, timeline/items
       "",
       "## 第1章 雨夜旧仓",
       "",
-      cleanChapterText("陈管事把扣款单拍在桌上，右手黄玉扳指磕得木板咚咚响。林辰摩挲着停摆表冠，掏出原始复写底联，当众指出签字破绽，顺利保住旧仓三天并夺回库房钥匙。", "雨夜"),
+      cleanChapterText("陈管事把扣款单拍在桌上，右手黄玉扳指磕得木板咚咚响。\n\n林辰摩挲着停摆表冠，掏出原始复写底联，当众指出签字破绽，顺利保住旧仓三天并夺回库房钥匙。", "雨夜"),
     ].join("\n");
     await writeFile(draftPath, draftText, "utf8");
 
@@ -667,7 +669,7 @@ test("8. check-style detects AI clichés without double-counting, flags 不是�
     assert.ok(bad.json.similesPer1kChars > 3);
 
     const cleanPath = path.join(tmp, "clean.md");
-    const clean = "## 第1章 干净正文\n\n雨点砸在铁皮棚上。林辰把三联单拍在柜台，手指按住被涂改的日期栏。陈管事盯着签名看了三秒，伸手去抽账册，被林辰一巴掌按住手腕。装卸工们围到门边，没人吭声。大东家推门进来，先看了看封条，又看向账册右下角的私印。\n";
+    const clean = "## 第1章 干净正文\n\n雨点砸在铁皮棚上。林辰把三联单拍在柜台，手指按住被涂改的日期栏。\n\n陈管事盯着签名看了三秒，伸手去抽账册，被林辰一巴掌按住手腕。装卸工们围到门边，没人吭声。\n\n大东家推门进来，先看了看封条，又看向账册右下角的私印。\n";
     await writeFile(cleanPath, clean, "utf8");
     const good = runCli(["check-style", cleanPath]);
     assert.equal(good.status, 0);
@@ -1675,7 +1677,7 @@ test("27. SKILL.md length normalization treats CRLF/BOM/surrogate pairs determin
   assert.equal(countSkillMdChars(normalizeSkillMdText(lf)), countSkillMdChars(normalizeSkillMdText(crlf)));
 });
 
-test("28. check-style workplace profile enforces zero sensitive words, banned clichés/patterns, zero dash, 150-char cap and 50% dialogue share", async () => {
+test("28. check-style workplace profile enforces zero sensitive words, banned clichés/patterns, zero dash, 75-char cap and 50% dialogue share", async () => {
   await withTempDir(async (tmp) => {
     const badPath = path.join(tmp, "workplace-bad.md");
     const longNarration = "他把报表摊在桌上，逐行核对日期、金额与签名，会议室里没人说话。".repeat(5);
@@ -2168,6 +2170,103 @@ test("offline auto-volume keeps a book-local decision across deltas, pause and r
     assert.equal(closed.audit.passed, true);
     assert.deepEqual(local("history").items, history);
     await assert.rejects(readFile(attempts), { code: "ENOENT" });
+  });
+});
+
+test("read-dialogue isolates the requested speech before any reveal or review", async () => {
+  await withTempDir(async (tmp) => {
+    const file = path.join(tmp, "scene.md");
+    const head = "\uFEFF---\r\nspeaker: hidden\r\n---\r\n## 第8章 不该看见\r\n\r\n";
+    const start = "窗外的雨没有停。\r\n\r\n“还没走，”";
+    const middle = "她顿了顿，“客车还在。”";
+    const text = head + start + middle + "\r\n\r\n方才说话的正是阿绣。";
+    await writeFile(file, text);
+    const read = (...args) => runCli(["read-dialogue", file, "--paragraph", ...args]);
+    assert.deepEqual(read("2").json, { ok: true, paragraphIndex: 2, speechIndex: 1, quote: "“还没走，”", prefix: start });
+    assert.equal(read("2", "--speech", "2").json.prefix, start + middle);
+    assert.equal(read("2", "--speech", "3").json.code, "DIALOGUE_NOT_FOUND");
+    assert.equal(read("1").json.code, "DIALOGUE_NOT_FOUND");
+    for (const bad of [[], ["0"], ["1.5"], ["2", "--speech"]]) assert.equal(read(...bad).json.code, "INVALID_ARGS");
+    assert.equal(await readFile(file, "utf8"), text);
+  });
+});
+
+test("dialogue review goes from precheck and upload hints to verified repair and a clean resubmission", async () => {
+  await withTempDir(async (tmp) => {
+    const novel = path.join(tmp, "auto");
+    const draft = path.join(tmp, "draft.md");
+    const critic = path.join(tmp, "critic.json");
+    const verify = path.join(tmp, "verify.json");
+    const title = "仓门的钥匙";
+    const lead = "林辰举着灯照向仓门，挂锁上还留着水珠。";
+    const quote = "“我有钥匙。”";
+    const scene = [lead, "巡夜人问两位脚夫：“你们谁能开锁？”", quote,
+      "巡夜人让到一边：“请吧。”", "林辰举高灯：“我来照着。”"].join("\n\n");
+    const original = cleanChapterText(scene, "临仓");
+    const fixed = original.replace(quote, "高个脚夫从腰间摸出一把钥匙：" + quote);
+    const auto = (action, ...args) => runCli(["auto-volume", action, novel, ...args]);
+    const submit = (...args) => auto("submit", "--draft", draft, "--critic", critic, "--short-title", title, ...args);
+    await seedOpeningNovel(novel);
+    assert.equal(runCli(["sync-hashes", novel, "--confirm-plan"]).status, 0);
+    assert.equal(auto("start", "--volume", "1", "--confirm").status, 0);
+    await writeFile(draft, original);
+    const pre = auto("precheck", "--draft", draft).json;
+    assert.equal(pre.passed, true);
+    assert.deepEqual(pre.repairInstructions, []);
+    assert.deepEqual(pre.style.dialogueAttributionHints.map((h) => h.paragraphIndex), [3]);
+    assert.deepEqual(runCli(["check-style", draft, "--novel", novel]).json.dialogueAttributionHints, pre.style.dialogueAttributionHints);
+    const preflight = path.join(tmp, "preflight.json");
+    await writeFile(preflight, JSON.stringify(pre));
+    const prompt = runCli(["build-prompt", novel, "--role", "critic", "--draft", draft, "--preflight", preflight]).json.prompt;
+    assert.ok(prompt.includes(pre.style.dialogueAttributionHints[0].reason));
+
+    const folder = path.join(tmp, "sample", "第1卷 开仓");
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, "第001章_" + title + ".txt"), "第1章 " + title + "\n\n" + original);
+    const audit = runCli(["audit-upload", novel, "--dir", path.dirname(folder)]).json;
+    assert.equal(audit.passed, true);
+    assert.deepEqual(audit.chapters[0].styleAdvisories, pre.style.advisories);
+    assert.deepEqual(audit.chapters[0].dialogueAttributionHints, pre.style.dialogueAttributionHints);
+    assert.deepEqual([audit.issues, audit.warnings, audit.repairInstructions], [[], [], []]);
+    await writeFile(path.join(folder, "第002章_桌边的灯.txt"), "第2章 桌边的灯\n\n" + fixed);
+    const incremental = await auditFanqieUpload(novel, {
+      uploadDir: path.dirname(folder), onlyChapters: [2], chapterStats: { 1: audit.chapters[0] },
+    });
+    assert.deepEqual(incremental.auditedChapters, [2]);
+    assert.equal(incremental.chapters[0].dialogueAttributionHints, null);
+    assert.deepEqual(incremental.chapters[1].dialogueAttributionHints, []);
+
+    const accepted = JSON.parse(credentialCritic(lead.slice(0, 12), 58, "hook"));
+    const issue = { id: "I1", severity: "high", category: "dialogue_attribution", quote,
+      problem: "两个脚夫都有可能在答话。", fixDirection: "补称呼。" };
+    const minimalFix = "让高个脚夫先取钥匙。";
+    await writeFile(critic, JSON.stringify({ ...accepted, verdict: "repair", issues: [issue, { ...issue, id: "I2" }] }));
+    await writeFile(verify, JSON.stringify([
+      { id: "I1", verdict: "confirmed", reason: issue.problem, minimalFix },
+      { id: "I2", verdict: "dismissed", reason: "重复指认同一处。" },
+    ]));
+    const rejected = submit("--verify", verify);
+    assert.equal(rejected.json.code, "CRITIC_NOT_ACCEPTED");
+    const next = auto("next", "--with-context").json;
+    assert.equal(next.action, "repair");
+    assert.equal(next.attempt, 1);
+    assert.ok(next.lastIssues.some((s) => s.includes(quote) && s.includes(minimalFix)));
+    assert.deepEqual(next.lastRepairInstructions.map((i) => [i.id, i.category, i.quote, i.problem, i.fixDirection]),
+      [["I1", issue.category, quote, issue.problem, minimalFix]]);
+    const repairs = path.join(tmp, "repairs.json");
+    await writeFile(repairs, JSON.stringify(next.lastRepairInstructions));
+    const repair = runCli(["build-prompt", novel, "--task", "repair", "--draft", draft, "--repairs", repairs]).json.prompt;
+    assert.ok(repair.includes(minimalFix) && repair.includes(issue.problem));
+    await writeFile(draft, fixed);
+    const again = auto("precheck", "--draft", draft).json;
+    assert.equal(again.passed, true);
+    assert.deepEqual(again.style.dialogueAttributionHints, []);
+    await writeFile(critic, JSON.stringify(accepted));
+    assert.equal(submit().status, 0);
+    const following = auto("next").json;
+    assert.equal(following.chapter, 2);
+    assert.deepEqual(following.lastIssues, []);
+    assert.deepEqual(following.lastRepairInstructions, []);
   });
 });
 

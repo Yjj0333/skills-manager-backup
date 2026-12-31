@@ -10,7 +10,7 @@ description: >-
 
 先读 `workflow-next` 与目标书状态。只在作者明确授权的范围内连续执行，不把“写下一章”扩大为自动授权。CLI 为 `node <skill_dir>/scripts/novel_cli.mjs`。全程简体中文，无文件工具时明确说明不能自动落盘，禁止假报进度。
 
-开篇与整卷每章都按 04 检查对白归属。回忆后接回当下，转述分清原话主人，换人或续说时让读者跟得上。独立审稿按初读顺序核对谁对谁说，保留自然短对答和刻意匿名。确有歧义才报 `dialogue_attribution`，判 `repair`，引原文、局部修复后复验。修稿、精简、扩写和润色保留必要的说话人提示。若 `lastRepairInstructions` 为空，仍须核对 `lastIssues` 中的审稿意见。
+开篇与整卷每章都按 04 逐句盲读，先辨说者、听者再查 `dialogueAttributionHints`。疑处用 `read-dialogue` 遮住后文。保留自然短对答和刻意匿名。确有歧义才报 `dialogue_attribution`，判 `repair`，引最早误读处。修稿、精简、扩写和润色保留必要的说话人提示。合看 `lastIssues` 和 `lastRepairInstructions`，局部修后连上下文复验。
 
 ## 授权开篇 autonomous_opening
 

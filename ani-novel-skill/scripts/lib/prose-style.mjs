@@ -1,6 +1,7 @@
 // Prose overlap guard & calibrated anti-AI-slop style diagnostics.
 
 import { normalizedProse, stripFrontmatter } from "./common.mjs";
+import { findDialogueAttributionHints } from "./dialogue-attribution.mjs";
 import { analyzeCooccurrenceRules, validateCustomStyleRules } from "./custom-style-rules.mjs";
 import {
   CHAPTER_LENGTH,
@@ -221,11 +222,26 @@ export function extractDialogueSegments(text, options = {}) {
       const innerChars = compactChars(inner);
       const before = paragraph.slice(0, match.index);
       const after = paragraph.slice(match.index + segment.length);
+      const hasSpokenChar = /[\p{L}\p{N}]/u.test(inner);
       const hasSpeechPunctuation = /[。！？…，、；：,.!?;:]/.test(inner);
-      const hasDialogueContext = startsWithQuote
-        || /[：:，,；;。！？!?]\s*$/.test(before)
-        || /^\s*(?:说|问|答|骂|喊|低声|冷声|笑着|开口)/.test(after);
-      const real = innerChars >= minRealSpeechChars && (hasSpeechPunctuation || hasDialogueContext);
+      const hasTerminalOrClausePunct = /[。！？…，,.!?]/.test(inner);
+      const startsAtParagraph = match.index === 0;
+      const isQuoteOnlyParagraph = startsAtParagraph && after.trim() === "";
+      const precededByPunct = /[：:，,；;。！？!?]\s*$/.test(before);
+      const precededByQuote = /[”」』"]\s*[，,。！？!?\s]*$/.test(before);
+      const precededBySpeechColon = /(?:说|问|答|骂|喊|道|回|吼|叫|应|低声|冷声|轻声|笑着|开口)[：:]\s*$/.test(before);
+      const followedBySpeechVerb = /^\s*(?:说|问|答|骂|喊|低声|冷声|笑着|开口)/.test(after);
+      const hasDialogueContext = startsWithQuote || precededByPunct || followedBySpeechVerb;
+      const standardRealSpeech = innerChars >= minRealSpeechChars && (hasSpeechPunctuation || hasDialogueContext);
+      const shortRealSpeech = innerChars > 0
+        && innerChars < minRealSpeechChars
+        && hasSpokenChar
+        && (
+          (hasTerminalOrClausePunct && (startsAtParagraph || precededByPunct || precededByQuote || followedBySpeechVerb))
+          || isQuoteOnlyParagraph
+          || (precededBySpeechColon && /^[。！？!?\s]*$/.test(after))
+        );
+      const real = standardRealSpeech || shortRealSpeech;
       if (real) {
         result.push({
           segment,
@@ -340,6 +356,7 @@ export function analyzeDialogueRhythm(paragraphsOrText, options = {}) {
     longSpeeches,
     dialogueSegments: segments,
     sameParagraphDialogue,
+    dialogueAttributionHints: findDialogueAttributionHints(paragraphs, byParagraph, options.names),
   };
 }
 
@@ -489,18 +506,31 @@ export function analyzeNameRepetition(body, names, charCount, options = {}) {
     if (maxRun >= maxConsecutive) reasons.push(`连续 ${maxRun} 段点名`);
     stats[name] = { count, per1k, maxInParagraph: maxInOne, maxConsecutiveParagraphs: maxRun };
     if (reasons.length > 0) {
-      warnings.push(`专名“${name}”复读（${reasons.join("、")}）：自然切换“她/他”与动作指代，不要每句/每段点名。`);
+      warnings.push(`专名“${name}”复读（${reasons.join("、")}）。先删冗余称名，保留唯一的说话人提示，指向明确时再用代词。`);
     }
   }
   return { names: list, stats, warnings };
 }
 
-export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], options = {}) {
+// Keep the blind reader and the style report on the same 1-based body paragraphs.
+function proseParts(text) {
   const rawBody = stripFrontmatter(text);
   const headingMatch = rawBody.match(/^#{1,6}[^\S\r\n]+([^\r\n]+)\r?\n?/)
     ?? rawBody.match(/^(第[^\S\r\n]*\d+[^\S\r\n]*章(?:[^\S\r\n]+[^\r\n]*)?)(?:\r?\n|$)/u);
   const heading = headingMatch?.[1]?.trim() ?? "";
   const body = (headingMatch ? rawBody.slice(headingMatch[0].length) : rawBody).trim();
+  return { heading, body };
+}
+
+export function readDialoguePrefix(text, paragraphIndex, speechIndex = 1) {
+  const { body } = proseParts(text);
+  const speech = extractDialogueSegments(body).filter((s) => s.paragraphIndex === paragraphIndex)[speechIndex - 1];
+  if (!speech) return null;
+  return { paragraphIndex, speechIndex, quote: speech.segment, prefix: body.slice(0, speech.end) };
+}
+
+export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], options = {}) {
+  const { heading, body } = proseParts(text);
   const compact = body.replace(/\s+/g, "");
   const charCount = compact.length;
   const workplace = Boolean(options.workplace);
@@ -556,7 +586,7 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
   const rawLines = body.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const commaBreakLines = rawLines.filter((line) => /[，、；]$/.test(line));
 
-  const dialogueRhythm = analyzeDialogueRhythm(paragraphs);
+  const dialogueRhythm = analyzeDialogueRhythm(paragraphs, { names: options.characterNames ?? options.names ?? [] });
   const speechParagraphs = new Set(dialogueRhythm.dialogueParagraphs);
 
   // Paragraph metrics: target 15–45 chars (~1–3 mobile lines); 46–75 chars (~4–5 lines) allowed up to 3/chapter; >75 chars hard cap.
@@ -668,6 +698,9 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
 
   const advisories = [];
   advisories.push(...cooccurrence.advisories);
+  for (const hint of dialogueRhythm.dialogueAttributionHints) {
+    advisories.push(`第${hint.paragraphIndex}段对白归属待盲审（从第${hint.fromParagraphIndex}段读起）：${hint.reason}。仅作定位，确认歧义后再修。`);
+  }
   if (dialogueRhythm.sameParagraphDialogue.advisoryCount > 0) {
     advisories.push(`有 ${dialogueRhythm.sameParagraphDialogue.advisoryCount} 段包含两组完整发言且中间叙述较长，若实际换了说话人请另起一段；同一说话人的简短动作/神态可留在台词段内。`);
   }
@@ -815,7 +848,7 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
       "删除大结局/完本标记，改用能体现本章冲突或钩子的 4–10 字短标题；仅全书终章可显式声明 --final。",
     );
   }
-  nameResult.warnings.forEach((msg) => addRepair("medium", "专名复读", "", msg, "自然切换「她/他」与动作指代；同一专名不要连句出现、不要每段点名，优先用动作或关系称呼替代。"));
+  nameResult.warnings.forEach((msg) => addRepair("medium", "专名复读", "", msg, "先删别处冗余称名，保留必要的说话人提示。仅在指向唯一时换用代词、动作或称呼。"));
   for (const hit of cooccurrence.hits) {
     addRepair(
       hit.severity === "warning" ? "high" : "low",
@@ -862,7 +895,7 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
   }
   if (tagScan.hits >= 4) {
     const tagSnippet = tagScan.snippets[0]?.excerpt ?? "";
-    addRepair("low", "注水对话标签偏多", tagSnippet, `“淡淡说道/解释道”类对话标签共 ${tagScan.hits} 处`, "删掉多余提示语，用动作、停顿、说话人切换或上下文让读者辨认语气。");
+    addRepair("low", "注水对话标签偏多", tagSnippet, `“淡淡说道/解释道”类对话标签共 ${tagScan.hits} 处`, "先去掉多余的语气修饰，保留必要的说话人提示。替换动作后核对说者与听者。");
   }
   if (overTargetParagraphOverLimit === 0) {
     overTargetParagraphs.slice(0, 5).forEach((p) => addRepair("low", `段落偏长（目标${PARAGRAPH_TARGET_MIN}–${PARAGRAPH_TARGET_MAX}字）`, p.preview, `第${p.paragraphIndex}段 ${p.chars} 字，当前已用 ${overTargetParagraphs.length}/${OVER_TARGET_PARAGRAPH_MAX} 处 ${PARAGRAPH_TARGET_MAX + 1}–${PARAGRAPH_HARD_MAX} 字（4–5 排）偏长段`, `可保留全章最多 ${OVER_TARGET_PARAGRAPH_MAX} 处，超出请按动作或说话人拆成 ${PARAGRAPH_TARGET_MIN}–${PARAGRAPH_TARGET_MAX} 字短段。`, { paragraphIndex: p.paragraphIndex, chars: p.chars }));
@@ -957,6 +990,7 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
     maxConsecutiveBareDialogue: dialogueRhythm.maxConsecutiveBareDialogue,
     longSpeechCount: dialogueRhythm.longSpeechCount,
     dialogueRhythm,
+    dialogueAttributionHints: dialogueRhythm.dialogueAttributionHints,
     sameParagraphDialogue: dialogueRhythm.sameParagraphDialogue,
     sameParagraphDialogueHardCount: dialogueRhythm.sameParagraphDialogue.hardViolationCount,
     sameParagraphDialogueAdvisoryCount: dialogueRhythm.sameParagraphDialogue.advisoryCount,

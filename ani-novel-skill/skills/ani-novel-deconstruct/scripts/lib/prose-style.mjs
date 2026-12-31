@@ -1,6 +1,7 @@
 // Prose overlap guard & calibrated anti-AI-slop style diagnostics.
 
 import { normalizedProse, stripFrontmatter } from "./common.mjs";
+import { findDialogueAttributionHints } from "./dialogue-attribution.mjs";
 import { analyzeCooccurrenceRules, validateCustomStyleRules } from "./custom-style-rules.mjs";
 import {
   CHAPTER_LENGTH,
@@ -179,6 +180,7 @@ const WORKPLACE_DIALOGUE_RATIO = WORKPLACE_RULES.dialogueRatio;
 const PARAGRAPH_TARGET_MIN = WORKPLACE_RULES.paragraphTargetMin;
 const PARAGRAPH_TARGET_MAX = WORKPLACE_RULES.paragraphTargetMax;
 const PARAGRAPH_HARD_MAX = WORKPLACE_RULES.paragraphHardMax;
+const OVER_TARGET_PARAGRAPH_MAX = WORKPLACE_RULES.overTargetParagraphMaxPerChapter;
 const OPENING_WINDOW_CHARS = WORKPLACE_RULES.openingWindowChars;
 
 // 对话段识别：中文弯引号 + 日式角引号 + ASCII 直引号，全部兼容。
@@ -354,6 +356,7 @@ export function analyzeDialogueRhythm(paragraphsOrText, options = {}) {
     longSpeeches,
     dialogueSegments: segments,
     sameParagraphDialogue,
+    dialogueAttributionHints: findDialogueAttributionHints(paragraphs, byParagraph, options.names),
   };
 }
 
@@ -503,18 +506,31 @@ export function analyzeNameRepetition(body, names, charCount, options = {}) {
     if (maxRun >= maxConsecutive) reasons.push(`连续 ${maxRun} 段点名`);
     stats[name] = { count, per1k, maxInParagraph: maxInOne, maxConsecutiveParagraphs: maxRun };
     if (reasons.length > 0) {
-      warnings.push(`专名“${name}”复读（${reasons.join("、")}）：自然切换“她/他”与动作指代，不要每句/每段点名。`);
+      warnings.push(`专名“${name}”复读（${reasons.join("、")}）。先删冗余称名，保留唯一的说话人提示，指向明确时再用代词。`);
     }
   }
   return { names: list, stats, warnings };
 }
 
-export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], options = {}) {
+// Keep the blind reader and the style report on the same 1-based body paragraphs.
+function proseParts(text) {
   const rawBody = stripFrontmatter(text);
   const headingMatch = rawBody.match(/^#{1,6}[^\S\r\n]+([^\r\n]+)\r?\n?/)
     ?? rawBody.match(/^(第[^\S\r\n]*\d+[^\S\r\n]*章(?:[^\S\r\n]+[^\r\n]*)?)(?:\r?\n|$)/u);
   const heading = headingMatch?.[1]?.trim() ?? "";
   const body = (headingMatch ? rawBody.slice(headingMatch[0].length) : rawBody).trim();
+  return { heading, body };
+}
+
+export function readDialoguePrefix(text, paragraphIndex, speechIndex = 1) {
+  const { body } = proseParts(text);
+  const speech = extractDialogueSegments(body).filter((s) => s.paragraphIndex === paragraphIndex)[speechIndex - 1];
+  if (!speech) return null;
+  return { paragraphIndex, speechIndex, quote: speech.segment, prefix: body.slice(0, speech.end) };
+}
+
+export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], options = {}) {
+  const { heading, body } = proseParts(text);
   const compact = body.replace(/\s+/g, "");
   const charCount = compact.length;
   const workplace = Boolean(options.workplace);
@@ -570,10 +586,10 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
   const rawLines = body.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const commaBreakLines = rawLines.filter((line) => /[，、；]$/.test(line));
 
-  const dialogueRhythm = analyzeDialogueRhythm(paragraphs);
+  const dialogueRhythm = analyzeDialogueRhythm(paragraphs, { names: options.characterNames ?? options.names ?? [] });
   const speechParagraphs = new Set(dialogueRhythm.dialogueParagraphs);
 
-  // Paragraph metrics: target 40–130 chars with a 150-char hard cap.
+  // Paragraph metrics: target 15–45 chars (~1–3 mobile lines); 46–75 chars (~4–5 lines) allowed up to 3/chapter; >75 chars hard cap.
   const longParagraphs = [];
   const overTargetParagraphs = [];
   const narrativeShortParagraphs = [];
@@ -585,6 +601,7 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
       narrativeShortParagraphs.push({ paragraphIndex: idx + 1, chars: len, preview: p.slice(0, 40) });
     }
   });
+  const overTargetParagraphOverLimit = Math.max(0, overTargetParagraphs.length - OVER_TARGET_PARAGRAPH_MAX);
 
   // Advisory: meaningless fragment lines (>=3 consecutive short non-dialogue paragraphs).
   let fragmentRun = 0;
@@ -592,7 +609,7 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
   for (const p of paragraphs) {
     const len = p.replace(/\s+/g, "").length;
     const hasDialogue = /[“"「『]/.test(p);
-    if (!hasDialogue && len <= 18) {
+    if (!hasDialogue && len <= 10) {
       fragmentRun += 1;
       fragmentMaxRun = Math.max(fragmentMaxRun, fragmentRun);
     } else {
@@ -657,7 +674,10 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
     warnings.push(`发现 ${commaBreakLines.length} 行以逗号/顿号/分号结尾的硬换行（逗号处乱换行），须合并为完整句子后再分段。`);
   }
   if (longParagraphs.length > 0) {
-    warnings.push(`发现 ${longParagraphs.length} 个超过 150 字的长段落（${longParagraphs.slice(0, 5).map((p) => `第${p.paragraphIndex}段 ${p.chars}字`).join("、")}）；每段严格控制在 40–130 字（绝不超 150 字），按动作或说话人拆段。`);
+    warnings.push(`发现 ${longParagraphs.length} 个超过 ${PARAGRAPH_HARD_MAX} 字的长段落（${longParagraphs.slice(0, 5).map((p) => `第${p.paragraphIndex}段 ${p.chars}字`).join("、")}）；常规段目标 ${PARAGRAPH_TARGET_MIN}–${PARAGRAPH_TARGET_MAX} 字（手机 1–3 排），${PARAGRAPH_TARGET_MAX + 1}–${PARAGRAPH_HARD_MAX} 字（4–5 排）每章最多 ${OVER_TARGET_PARAGRAPH_MAX} 处，绝不超 ${PARAGRAPH_HARD_MAX} 字（5 排），按动作或说话人拆段。`);
+  }
+  if (overTargetParagraphOverLimit > 0) {
+    warnings.push(`发现 ${overTargetParagraphs.length} 个超过 ${PARAGRAPH_TARGET_MAX} 字的偏长段落（${overTargetParagraphs.slice(0, 5).map((p) => `第${p.paragraphIndex}段 ${p.chars}字`).join("、")}），超过每章最多 ${OVER_TARGET_PARAGRAPH_MAX} 处上限（${PARAGRAPH_TARGET_MAX + 1}–${PARAGRAPH_HARD_MAX} 字/4–5 排每章建议 2–3 处、最多 ${OVER_TARGET_PARAGRAPH_MAX} 处）；将多余偏长段按动作或说话人拆成 ${PARAGRAPH_TARGET_MIN}–${PARAGRAPH_TARGET_MAX} 字短段。`);
   }
   if (workplace && dialogueRatio < WORKPLACE_DIALOGUE_RATIO) {
     warnings.push(`职场类对话占比仅 ${Math.round(dialogueRatio * 100)}%（硬要求 ≥${Math.round(WORKPLACE_DIALOGUE_RATIO * 100)}%）：用短句打断、反问和生活动作推进对话，压缩独白、说明与硬核术语。`);
@@ -678,20 +698,23 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
 
   const advisories = [];
   advisories.push(...cooccurrence.advisories);
+  for (const hint of dialogueRhythm.dialogueAttributionHints) {
+    advisories.push(`第${hint.paragraphIndex}段对白归属待盲审（从第${hint.fromParagraphIndex}段读起）：${hint.reason}。仅作定位，确认歧义后再修。`);
+  }
   if (dialogueRhythm.sameParagraphDialogue.advisoryCount > 0) {
     advisories.push(`有 ${dialogueRhythm.sameParagraphDialogue.advisoryCount} 段包含两组完整发言且中间叙述较长，若实际换了说话人请另起一段；同一说话人的简短动作/神态可留在台词段内。`);
   }
   if (tagScan.hits >= 4) {
     advisories.push(`注水对话标签偏多（共 ${tagScan.hits} 处：${Object.entries(tagScan.counts).map(([k, v]) => `${k}×${v}`).join("、")}），建议改用动作或停顿切入对白。`);
   }
-  if (overTargetParagraphs.length > 0) {
-    advisories.push(`发现 ${overTargetParagraphs.length} 个超过 130 字（目标 40–130 字）的偏长段落（${overTargetParagraphs.slice(0, 5).map((p) => `第${p.paragraphIndex}段 ${p.chars}字`).join("、")}），建议压缩或拆段（>150 字会触发硬告警）。`);
+  if (overTargetParagraphs.length > 0 && overTargetParagraphOverLimit === 0) {
+    advisories.push(`发现 ${overTargetParagraphs.length}/${OVER_TARGET_PARAGRAPH_MAX} 处超过 ${PARAGRAPH_TARGET_MAX} 字的 4–5 排偏长段落（${overTargetParagraphs.slice(0, 5).map((p) => `第${p.paragraphIndex}段 ${p.chars}字`).join("、")}）；常规段目标 ${PARAGRAPH_TARGET_MIN}–${PARAGRAPH_TARGET_MAX} 字，${PARAGRAPH_TARGET_MAX + 1}–${PARAGRAPH_HARD_MAX} 字每章建议 2–3 处、最多 ${OVER_TARGET_PARAGRAPH_MAX} 处（>${OVER_TARGET_PARAGRAPH_MAX} 处或 >${PARAGRAPH_HARD_MAX} 字会触发硬告警）。`);
   }
   if (fragmentMaxRun >= 3) {
-    advisories.push(`存在连续 ${fragmentMaxRun} 段 ≤18 字的非对白短句分行，疑似无意义碎片单句分行，合并为自然段。`);
+    advisories.push(`存在连续 ${fragmentMaxRun} 段 ≤10 字的非对白短句分行，疑似无意义碎片单句分行，合并为自然段。`);
   }
   if (workplace && narrativeShortParagraphs.length > 0) {
-    advisories.push(`职场类有 ${narrativeShortParagraphs.length} 个不足 40 字的纯叙述段（${narrativeShortParagraphs.slice(0, 5).map((p) => `第${p.paragraphIndex}段 ${p.chars}字`).join("、")}），目标 40–130 字；独立对白及含简短动作的单人对话段不受 40 字下限约束。`);
+    advisories.push(`职场类有 ${narrativeShortParagraphs.length} 个不足 ${PARAGRAPH_TARGET_MIN} 字的纯叙述段（${narrativeShortParagraphs.slice(0, 5).map((p) => `第${p.paragraphIndex}段 ${p.chars}字`).join("、")}），目标 ${PARAGRAPH_TARGET_MIN}–${PARAGRAPH_TARGET_MAX} 字；独立对白及含简短动作的单人对话段不受 ${PARAGRAPH_TARGET_MIN} 字下限约束。`);
   }
   if (fakeEndingHits.length > 0) {
     advisories.push(`结尾疑似假大结局套路（${fakeEndingHits.join("、")}）：终章也必须用真实事件分出胜负、回收主线，禁止梦境/失忆/绝症/车祸/一句话误会收场（启发式提示，需 Critic 复核）。`);
@@ -825,7 +848,7 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
       "删除大结局/完本标记，改用能体现本章冲突或钩子的 4–10 字短标题；仅全书终章可显式声明 --final。",
     );
   }
-  nameResult.warnings.forEach((msg) => addRepair("medium", "专名复读", "", msg, "自然切换「她/他」与动作指代；同一专名不要连句出现、不要每段点名，优先用动作或关系称呼替代。"));
+  nameResult.warnings.forEach((msg) => addRepair("medium", "专名复读", "", msg, "先删别处冗余称名，保留必要的说话人提示。仅在指向唯一时换用代词、动作或称呼。"));
   for (const hit of cooccurrence.hits) {
     addRepair(
       hit.severity === "warning" ? "high" : "low",
@@ -837,7 +860,10 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
     );
   }
   commaBreakLines.slice(0, 8).forEach((line) => addRepair("high", "逗号/顿号处硬换行", line.slice(-48), "行尾停在逗号/顿号/分号后硬换行", "把该行与下一行合并为完整句子，再按动作、说话人或语义完整处分段。"));
-  longParagraphs.slice(0, 5).forEach((p) => addRepair("high", "段落超过150字", p.preview, `第${p.paragraphIndex}段 ${p.chars} 字，超过硬上限 ${PARAGRAPH_HARD_MAX} 字`, "按动作、说话人或场景变化拆成 40–130 字的自然段；独立对白及含简短动作的单人对话段可低于 40 字。", { paragraphIndex: p.paragraphIndex, chars: p.chars }));
+  longParagraphs.slice(0, 5).forEach((p) => addRepair("high", `段落超过${PARAGRAPH_HARD_MAX}字`, p.preview, `第${p.paragraphIndex}段 ${p.chars} 字，超过硬上限 ${PARAGRAPH_HARD_MAX} 字`, `按动作、说话人或场景变化拆成 ${PARAGRAPH_TARGET_MIN}–${PARAGRAPH_TARGET_MAX} 字（约 1–3 排）的短自然段；${PARAGRAPH_TARGET_MAX + 1}–${PARAGRAPH_HARD_MAX} 字（4–5 排）每章最多 ${OVER_TARGET_PARAGRAPH_MAX} 处，绝不超 ${PARAGRAPH_HARD_MAX} 字（5 排）；独立对白及含简短动作的单人对话段可低于 ${PARAGRAPH_TARGET_MIN} 字。`, { paragraphIndex: p.paragraphIndex, chars: p.chars }));
+  if (overTargetParagraphOverLimit > 0) {
+    overTargetParagraphs.slice(OVER_TARGET_PARAGRAPH_MAX, OVER_TARGET_PARAGRAPH_MAX + 5).forEach((p) => addRepair("high", "偏长段落超出每章上限", p.preview, `第${p.paragraphIndex}段 ${p.chars} 字，全章超过 ${PARAGRAPH_TARGET_MAX} 字段落共 ${overTargetParagraphs.length} 处，超出最多 ${OVER_TARGET_PARAGRAPH_MAX} 处上限`, `将多余的 ${PARAGRAPH_TARGET_MAX + 1}–${PARAGRAPH_HARD_MAX} 字（4–5 排）段落按动作或说话人拆成 ${PARAGRAPH_TARGET_MIN}–${PARAGRAPH_TARGET_MAX} 字（1–3 排）短段，确保全章不超过 ${OVER_TARGET_PARAGRAPH_MAX} 处。`, { paragraphIndex: p.paragraphIndex, chars: p.chars, overTargetParagraphCount: overTargetParagraphs.length, overTargetParagraphLimit: OVER_TARGET_PARAGRAPH_MAX }));
+  }
   if (workplace && dialogueRatio < WORKPLACE_DIALOGUE_RATIO) {
     addRepair("high", "职场类对话占比不足", "", `对话占比 ${Math.round(dialogueRatio * 100)}%，低于要求 ≥${Math.round(WORKPLACE_DIALOGUE_RATIO * 100)}%`, "把部分独白/说明改成有目的的交锋对白：短句打断、反问、抢话与生活动作推进；压缩硬核行业术语和背景说明。");
   }
@@ -848,10 +874,10 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
     addRepair("high", "连续裸对白硬门禁", dialogueRhythm.bareDialogueParagraphs[0]?.paragraph ?? "", `连续裸对白 ${dialogueRhythm.maxConsecutiveBareDialogue} 段，达到硬上限 ${DIALOGUE_RHYTHM.maxConsecutiveBareDialogueHard} 段`, "在连续对白之间插入可观察的动作、眼神、微表情或环境反应，避免剧本式对白墙。", { maxConsecutiveBareDialogue: dialogueRhythm.maxConsecutiveBareDialogue });
   }
   for (const item of dialogueRhythm.sameParagraphDialogue.hardViolations) {
-    addRepair("high", "同段多对话/换人未换段", item.quote, item.reasons.join("；"), "不同角色换人说话时将后一角色台词另起一段。同一说话人的简短动作/神态可留在其台词段内，独立对白及含简短动作的单人对话段可低于 40 字，整段仍须不超过 130 字目标和 150 字硬上限。", { paragraphIndex: item.paragraphIndex, speechCount: item.speechCount, reasons: item.reasons });
+    addRepair("high", "同段多对话/换人未换段", item.quote, item.reasons.join("；"), `不同角色换人说话时将后一角色台词另起一段。同一说话人的简短动作/神态可留在其台词段内，独立对白及含简短动作的单人对话段可低于 ${PARAGRAPH_TARGET_MIN} 字，整段仍须不超过 ${PARAGRAPH_TARGET_MAX} 字目标和 ${PARAGRAPH_HARD_MAX} 字硬上限。`, { paragraphIndex: item.paragraphIndex, speechCount: item.speechCount, reasons: item.reasons });
   }
   for (const speech of dialogueRhythm.longSpeeches.filter((item) => item.chars > DIALOGUE_RHYTHM.singleSpeechHardMaxChars)) {
-    addRepair("high", "单人发言过长", speech.quote, `第${speech.paragraphIndex}段单人发言 ${speech.chars} 字，超过硬上限 ${DIALOGUE_RHYTHM.singleSpeechHardMaxChars} 字`, "拆成不超过 90 字的短句，插入对方即时回应与动作反应，避免长篇念经。", { paragraphIndex: speech.paragraphIndex, chars: speech.chars });
+    addRepair("high", "单人发言过长", speech.quote, `第${speech.paragraphIndex}段单人发言 ${speech.chars} 字，超过硬上限 ${DIALOGUE_RHYTHM.singleSpeechHardMaxChars} 字`, `拆成不超过 ${DIALOGUE_RHYTHM.singleSpeechAdvisoryMaxChars} 字的短句，插入对方即时回应与动作反应，避免长篇念经。`, { paragraphIndex: speech.paragraphIndex, chars: speech.chars });
   }
   for (const item of titleAnalysis.repairInstructions) addRepair(item.severity, item.rule, item.quote, item.problem, item.fixDirection);
   if (charCount >= DIALOGUE_RHYTHM.minCharCountForTurnGate && dialogueRhythm.dialogueTurns >= DIALOGUE_RHYTHM.generalTurnHardMin && dialogueRhythm.dialogueTurns < DIALOGUE_RHYTHM.generalTurnTargetMin) {
@@ -869,14 +895,16 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
   }
   if (tagScan.hits >= 4) {
     const tagSnippet = tagScan.snippets[0]?.excerpt ?? "";
-    addRepair("low", "注水对话标签偏多", tagSnippet, `“淡淡说道/解释道”类对话标签共 ${tagScan.hits} 处`, "删掉多余提示语，用动作、停顿、说话人切换或上下文让读者辨认语气。");
+    addRepair("low", "注水对话标签偏多", tagSnippet, `“淡淡说道/解释道”类对话标签共 ${tagScan.hits} 处`, "先去掉多余的语气修饰，保留必要的说话人提示。替换动作后核对说者与听者。");
   }
-  overTargetParagraphs.slice(0, 5).forEach((p) => addRepair("low", "段落偏长（目标40–130字）", p.preview, `第${p.paragraphIndex}段 ${p.chars} 字，超过目标上限 ${PARAGRAPH_TARGET_MAX} 字（未超硬上限 ${PARAGRAPH_HARD_MAX}）`, "压缩重复动作/修饰或拆成更短自然段，优先保留动作与信息推进。", { paragraphIndex: p.paragraphIndex, chars: p.chars }));
+  if (overTargetParagraphOverLimit === 0) {
+    overTargetParagraphs.slice(0, 5).forEach((p) => addRepair("low", `段落偏长（目标${PARAGRAPH_TARGET_MIN}–${PARAGRAPH_TARGET_MAX}字）`, p.preview, `第${p.paragraphIndex}段 ${p.chars} 字，当前已用 ${overTargetParagraphs.length}/${OVER_TARGET_PARAGRAPH_MAX} 处 ${PARAGRAPH_TARGET_MAX + 1}–${PARAGRAPH_HARD_MAX} 字（4–5 排）偏长段`, `可保留全章最多 ${OVER_TARGET_PARAGRAPH_MAX} 处，超出请按动作或说话人拆成 ${PARAGRAPH_TARGET_MIN}–${PARAGRAPH_TARGET_MAX} 字短段。`, { paragraphIndex: p.paragraphIndex, chars: p.chars }));
+  }
   if (fragmentMaxRun >= 3) {
-    addRepair("low", "碎片单句分行", "", `连续 ${fragmentMaxRun} 段 ≤18 字非对白短句`, "把没有独立镜头意义的碎片短句合并为自然段；仅保留有意的极短停顿或独立对白。");
+    addRepair("low", "碎片单句分行", "", `连续 ${fragmentMaxRun} 段 ≤10 字非对白短句`, "把没有独立镜头意义的碎片短句合并为自然段；仅保留有意的极短停顿或独立对白。");
   }
   if (workplace && narrativeShortParagraphs.length > 0) {
-    narrativeShortParagraphs.slice(0, 5).forEach((p) => addRepair("low", "职场类非对白叙述段偏短", p.preview, `第${p.paragraphIndex}段 ${p.chars} 字，低于目标下限 ${PARAGRAPH_TARGET_MIN} 字`, "把相邻的碎叙述合并为 40–130 字的自然段（独立对白及含简短动作的单人对话段不受下限约束）。"));
+    narrativeShortParagraphs.slice(0, 5).forEach((p) => addRepair("low", "职场类非对白叙述段偏短", p.preview, `第${p.paragraphIndex}段 ${p.chars} 字，低于目标下限 ${PARAGRAPH_TARGET_MIN} 字`, `把相邻的碎叙述合并为 ${PARAGRAPH_TARGET_MIN}–${PARAGRAPH_TARGET_MAX} 字的自然段（独立对白及含简短动作的单人对话段不受下限约束）。`));
   }
   if (fakeEndingHits.length > 0) {
     addRepair("medium", "疑似假大结局套路", "", `结尾疑似假大结局：${fakeEndingHits.join("、")}`, "改为真实事件分出胜负、兑现回报或留下实际危机；禁止用梦境/失忆/绝症/车祸/一句话误会收场（需 Critic 复核）。");
@@ -962,6 +990,7 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
     maxConsecutiveBareDialogue: dialogueRhythm.maxConsecutiveBareDialogue,
     longSpeechCount: dialogueRhythm.longSpeechCount,
     dialogueRhythm,
+    dialogueAttributionHints: dialogueRhythm.dialogueAttributionHints,
     sameParagraphDialogue: dialogueRhythm.sameParagraphDialogue,
     sameParagraphDialogueHardCount: dialogueRhythm.sameParagraphDialogue.hardViolationCount,
     sameParagraphDialogueAdvisoryCount: dialogueRhythm.sameParagraphDialogue.advisoryCount,
@@ -972,6 +1001,8 @@ export function analyzeProseStyle(text, maxSimilesPer1k = 3, extraCliches = [], 
     dialogueTagCounts: tagScan.counts,
     longParagraphCount: longParagraphs.length,
     overTargetParagraphCount: overTargetParagraphs.length,
+    overTargetParagraphLimit: OVER_TARGET_PARAGRAPH_MAX,
+    overTargetParagraphOverLimit,
     fragmentLineCount: fragmentMaxRun >= 3 ? fragmentMaxRun : 0,
     warnings,
     advisories,
